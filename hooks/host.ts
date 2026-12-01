@@ -31,4 +31,6 @@ export type Host = {
   usage: () => Promise<SessionUsage>
   /** `$.agent.list`. */
   agents: () => Promise<AgentInfo[]>
+  /** `$.state.get` of the owl-leitstand mod's board: its value, undefined while it has none. Bound only with the option. */
+  leitstand?: () => Promise<unknown>
 }

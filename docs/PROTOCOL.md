@@ -65,6 +65,26 @@ the session is open (the reply doubles as the poll):
 }
 ```
 
+`leitstand` comes only from a mod with the option `leitstand` on and the owl-leitstand mod present (a Claude Code mod
+that shows the Desktop app's sessions and keeps its Hausmeister's findings); otherwise the key is absent. The mod reads
+the leitstand's board from that mod's state (`$.state.get` of `owl-leitstand.board`, read only) before each report:
+
+```json
+"leitstand": {
+  "self": "local_9a…",                    // this session's own id in the app, from its children ("" while unknown)
+  "rows": [ { "id": "local_7c…", "title": "Router tests", "cwd": "/home/me/router-tests",
+              "parent": "local_9a…",      // the session that started it ("" none)
+              "befund": "haengt" } ]      // geprueft | haengt | archivierbar | ""
+}
+```
+
+The app never lists the session that asks, so a board has every Desktop session but its own. The integration finds a
+session's own row among the boards of the sessions of its computer (`instance`), the newest report's row standing:
+`self` when its children name it; else a row whose id is the engine's session id (or `local_` and it); else the one row
+in the session's `cwd` that the others list and its own board lacks (never from an empty board, which a terminal's
+leitstand sends). Not sure is no match. The board is bounded: at most 40 rows, `title` 48 chars, ids 64, `cwd` 256; a
+board with an error or never read is not sent.
+
 `tasks` lists the session's background tasks (`kind`: shell, agent, monitor, workflow; `age` in seconds, as the clocks differ). `done`, `total` and `note` come from the step tools (`mcp__clawd-hq__step`, `mcp__savvy-progress__step`) a background agent calls in its loop, matched to the task by the Agent tool's `agentId`; a task without a report carries none of them. The mod reads them from the model's response of the agent's loop (`turn.step`, its `toolUses`), not from the tool call: a step tool is answered inside its owner plugin's own `tool.call` hook, which no hook beneath it and no PostToolUse ever hears. `calls` counts the agent's tool calls that ran so far (agents only, from 0), from the `tool.call` hook once the call returned a result without error: a call the model asked for but that was refused (permission, a hook's deny) or failed is not counted, and step reports are none. What the screen can show of an agent that reports no step, for example because its type's tool list lacks the step tool. A changed count rides on the next report (the 15 s heartbeat at the latest); a step is reported at once. A background shell or monitor an agent's loop starts is that agent's: it ends with the agent, and when a session has more than 8 tasks, a task past 24 hours goes first, then the oldest shell or monitor, then the oldest of the rest. Bounds on both sides: `age` 0..86400 (a non-finite age is 0), `total` and `done` at most 10000 (`done` <= `total`), `calls` at most 1000000; the integration reads at most the first 32 entries of `tasks`. The integration cuts `note` to 40 chars and keeps at most 8 tasks per session.
 
 Reply: `{ "ok": true, "handle": "sab3", "questions": { "toolu_01…": { "status": "open|answered|cancelled|unknown",
@@ -90,7 +110,7 @@ Services with a response; the plugin names them under `permissions.ha_commands`.
 
 | Service | Data | Response |
 |---|---|---|
-| `tessera_claude.get_overview` | – | `{ "sessions": [ { "h", "name", "pc", "state": "idle|work|ask|perm|lost|end", "ctx", "asks", "q", "detail" } ], "limits": { "at", "kinds": { "five_hour": { "percent", "resets_at" }, … } } }` |
+| `tessera_claude.get_overview` | – | `{ "sessions": [ { "h", "name", "pc", "state": "idle|work|ask|perm|lost|end", "ctx", "asks", "q", "detail", "fb", "up" } ], "limits": { "at", "kinds": { "five_hour": { "percent", "resets_at" }, … } } }`; `fb` (the owl-leitstand's finding: `ok`, `stuck`, `done`) and `up` (who started the session: its name in the list, else its title in the app, ≤24 chars) only where the leitstand says something of that session |
 | `tessera_claude.get_question` | `{ "question": "qab7" }` | `{ "h", "rev", "status", "session", "name", "parts": [ { "id", "header", "text", "lines": ["…≤46 bytes"], "multi", "options": [ { "id", "label", "description" } ] } ] }` |
 | `tessera_claude.get_hint` | `{ "session": "sab5" }` | `{ "h", "name", "state", "detail" }` |
 | `tessera_claude.answer` | `{ "question": "qab7", "rev": 41, "answers": { "p0": ["o1"], "p1": ["o0", "o2"] }, "display": "kitchen" }` | `{ "accepted": true }` or `{ "accepted": false, "reason": "answered|stale|cancelled|ended|unknown|bad_answer", "by": "display|pc" }` |

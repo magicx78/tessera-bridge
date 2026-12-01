@@ -76,7 +76,11 @@
     "background_step": "Step {a} of {b}",
     "background_no_progress": "no progress reported",
     "background_calls": "1 action | {n} actions",
-    "background_done": "{a}/{b}"
+    "background_done": "{a}/{b}",
+    "fb_ok": "checked",
+    "fb_stuck": "stuck",
+    "fb_done": "can be archived",
+    "started_by": "from {n}"
   },
   "app": {
     "name": "Claude sessions",

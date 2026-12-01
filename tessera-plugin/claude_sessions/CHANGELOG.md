@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+- For people who also use the **owl-leitstand** mod (planning and session management in Claude Code): the sessions card shows what the leitstand knows of a session, on its second line: its Hausmeister's finding first ("stuck", "can be archived", "checked"; a stuck session's line in full ink) and the session that started it last ("from router"). It is a choice: turn on the option **owl-leitstand** of the tessera-bridge mod (`/plugin` → Installed → tessera-bridge) on each computer that has the leitstand. Off (the default), the card looks exactly as before. Needs the integration 0.2.9 and the mod 0.2.11.
+- The sessions card keeps a session's computer and permission detail when the tile's data arrives between two overviews (before they went missing for a moment).
+
 ## 0.1.12
 - The bar under a background task now FILLS as the task goes: at "Step 1 of 3" it is one third full (before it showed what was left, two thirds). Without steps it fills with the task's age over eight hours (before it shrank). Colours (accent, amber from one hour, red from four) are unchanged; the tile and the card "Claude in the background" both follow. Nothing to do.
 - The animation of the activity tile uses at most two lanes on every tile size (the muncher had up to six on a tall tile), so a 2x3 tile looks calmer. Nothing to do.
