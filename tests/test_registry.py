@@ -452,10 +452,11 @@ if __name__ == "__main__":
 # ---- What the owl-leitstand mod knows (the bridge's option `leitstand`) ----
 
 
-def board(*rows, own=""):
-    """A `leitstand` block as the mod reports it: rows of (id, title, cwd, parent, befund)."""
+def board(*rows, own="", fetched=1000):
+    """A `leitstand` block as the mod reports it: rows of (id, title, cwd, parent, befund), read at `fetched` (ms)."""
     return {
         "self": own,
+        "fetched": fetched,
         "rows": [{"id": i, "title": t, "cwd": c, "parent": p, "befund": b} for i, t, c, p, b in rows],
     }
 
@@ -551,3 +552,64 @@ def test_a_board_is_bounded_and_unknown_findings_are_none():
     assert all(row["befund"] == "" for row in kept["rows"].values())
     r.report(report("pc1", "a", 2, "a", cwd="/p/a", leitstand="garbage"), now=1)
     assert r.sessions["pc1.a"].board is None
+
+
+def test_a_board_older_than_the_session_s_own_proves_nothing():
+    # B read its list before O was archived and before S started. S lacks O because O is gone, not because O is S.
+    r = Registry()
+    r.report(report("pc1", "b", 1, "b", cwd="/p/b", leitstand=board(("local_o", "Old", "/p/x", "", "archivierbar"), fetched=1000)), now=0)
+    r.report(report("pc1", "s", 1, "s", cwd="/p/x", leitstand=board(("local_b", "B", "/p/b", "", ""), fetched=5000)), now=10)
+    assert "fb" not in by_handle(r, 11)["s"]
+
+
+def test_a_row_found_once_stays_while_the_session_s_own_board_is_the_newest():
+    # Boards refresh every minute at different moments: when the session's own is the newest, its row found before
+    # stands, so the card does not flicker.
+    r = Registry()
+    r.report(report("pc1", "a", 1, "a", cwd="/p/a", leitstand=board(("local_b", "B", "/p/b", "", ""), fetched=1000)), now=0)
+    r.report(report("pc1", "b", 1, "b", cwd="/p/b", leitstand=board(("local_a", "A", "/p/a", "", "haengt"), fetched=2000)), now=0)
+    assert by_handle(r)["a"]["fb"] == "stuck"
+    r.report(report("pc1", "a", 2, "a", cwd="/p/a", leitstand=board(("local_b", "B", "/p/b", "", ""), fetched=3000)), now=5)
+    assert by_handle(r, 6)["a"]["fb"] == "stuck"
+    # Its own board lists the row after all: it was never its own.
+    r.report(report("pc1", "a", 3, "a", cwd="/p/a",
+                    leitstand=board(("local_b", "B", "/p/b", "", ""), ("local_a", "A", "/p/a", "", ""), fetched=4000)), now=7)
+    assert "fb" not in by_handle(r, 8)["a"]
+
+
+def test_the_board_of_a_lost_session_is_not_read():
+    r = Registry()
+    r.report(report("pc1", "gone", 1, "gone", cwd="/p/g", leitstand=board(("local_x", "X", "/p/a", "", "haengt"), fetched=9000)), now=0)
+    r.report(report("pc1", "a", 1, "a", cwd="/p/a", leitstand=board(("local_g", "G", "/p/g", "", ""), fetched=1000)), now=100)
+    sessions = by_handle(r, 101)
+    assert sessions["gone"]["state"] == "lost"
+    assert "fb" not in sessions["a"] and "fb" not in sessions["gone"]
+
+
+def test_a_lost_session_s_stale_board_does_not_take_a_live_session_s_row():
+    # The reviewer's case: B went lost with a board that lacks N's row; N must keep its own.
+    r = Registry()
+    r.report(report("pc1", "b", 1, "b", cwd="/p/x", leitstand=board(("local_a", "A", "/p/a", "", ""), fetched=1000)), now=0)
+    r.report(report("pc1", "a", 1, "a", cwd="/p/a", leitstand=board(("local_n", "N", "/p/x", "", "haengt"), fetched=400_000)), now=400)
+    r.report(report("pc1", "n", 1, "n", cwd="/p/x", leitstand=board(("local_a", "A", "/p/a", "", ""), fetched=400_000)), now=400)
+    sessions = by_handle(r, 401)
+    assert sessions["n"]["fb"] == "stuck"
+    assert "fb" not in sessions["b"]
+
+
+def test_a_row_two_sessions_claim_is_nobody_s():
+    r = Registry()
+    shared = board(("local_w", "W", "/p/w", "", ""), own="local_z")
+    r.report(report("pc1", "x", 1, "x", cwd="/p/x", leitstand=shared), now=0)
+    r.report(report("pc1", "y", 1, "y", cwd="/p/y", leitstand=shared), now=0)
+    r.report(report("pc1", "w", 1, "w", cwd="/p/w", leitstand=board(("local_z", "Z", "/p/z", "", "haengt"))), now=0)
+    sessions = by_handle(r)
+    assert "fb" not in sessions["x"] and "fb" not in sessions["y"]
+
+
+def test_a_long_folder_matches_its_row():
+    long = "/p/" + "d" * 400
+    r = Registry()
+    r.report(report("pc1", "a", 1, "a", cwd=long, leitstand=board(("local_b", "B", "/p/b", "", ""))), now=0)
+    r.report(report("pc1", "b", 1, "b", cwd="/p/b", leitstand=board(("local_a", "A", long, "", "haengt"))), now=0)
+    assert by_handle(r)["a"]["fb"] == "stuck"

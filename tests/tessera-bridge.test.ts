@@ -1196,6 +1196,8 @@ function leitstandBoard(more: Record<string, unknown> = {}) {
 test("the leitstand's board is read as rows with parent and finding; its own children name the session", () => {
   const report = leitstandReport(leitstandBoard())
   expect(report?.self).toBe('local_me')
+  // When the leitstand read its list: the integration trusts a newer board over an older one.
+  expect(report?.fetched).toBe(10)
   expect(report?.rows).toEqual([
     { id: 'local_c', title: 'Router tests', cwd: '/p/tests', parent: 'local_me', befund: 'haengt' },
     { id: 'local_d', title: 'Router docs', cwd: '/p/docs', parent: 'local_me', befund: 'archivierbar' },
@@ -1265,4 +1267,20 @@ test('a leitstand read that fails leaves the report standing', { options: { ...O
   await clock.advance(16_000)
   expect(ha.reports().length).toBeGreaterThan(0)
   expect(ha.reports().every(r => !('leitstand' in r))).toBe(true)
+})
+
+test("a long folder goes whole as far as the integration cuts it, so a session's own folder still matches", () => {
+  const cwd = '/p/' + 'd'.repeat(400)
+  const rows = [{ id: 'local_a', title: 'A', cwd, startedBy: null }]
+  const report = leitstandReport({ shape: 'board-3', value: { rows, befunde: {}, ownChildren: [], fetchedAt: 1, error: null } })
+  expect(report?.rows[0]?.cwd).toBe(cwd)
+})
+
+test('a leitstand read that never answers holds up no report', { options: { ...OPTIONS, leitstand: 'on' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const ha = mockHa(on)
+  on('state.get', () => new Promise(() => {}))
+  await start($)
+  await clock.advance(16_000)
+  expect(ha.reports().length).toBeGreaterThan(0)
 })

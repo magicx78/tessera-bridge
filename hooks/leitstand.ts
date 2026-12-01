@@ -11,14 +11,20 @@ export type LeitstandRow = { id: string; title: string; cwd: string; parent: str
 /**
  * The board as the integration takes it. `self` is this session's own id in the app when its children name it as
  * their parent ("" otherwise): the app never lists the session that asks, so the board has no row of its own.
+ * `fetched` is when the leitstand read its list (this computer's milliseconds): a board read earlier than another may
+ * still list a session archived in between, so the integration trusts the newer.
  */
-export type LeitstandReport = { self: string; rows: LeitstandRow[] }
+export type LeitstandReport = { self: string; fetched: number; rows: LeitstandRow[] }
 
 /** The most rows a report carries, and the bounds of each text: the integration keeps no more. */
 export const LEITSTAND_ROWS = 40
 const ID_MAX = 64
 const TITLE_MAX = 48
-const CWD_MAX = 256
+/**
+ * A folder goes far longer than the integration keeps (256): it cuts this and the session's own `cwd` the same way, so
+ * the two still match. Cut here, a long folder would end otherwise than the session's.
+ */
+const CWD_MAX = 1024
 
 const BEFUNDE = new Set(['geprueft', 'haengt', 'archivierbar'])
 
@@ -53,7 +59,7 @@ export function leitstandReport(raw: unknown): LeitstandReport | null {
       befund: BEFUNDE.has(status) ? status : '',
     })
   }
-  return { self: selfOf(board, rows), rows }
+  return { self: selfOf(board, rows), fetched: board.fetchedAt, rows }
 }
 
 /** The parent all of this session's own children name, when they name one and the same. */

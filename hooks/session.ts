@@ -110,6 +110,8 @@ export class SessionBridge {
   private readonly listed = new Map<string, Set<string>>()
   private agentsFailed = false
   private leitstandFailed = false
+  /** A read of the leitstand's board is on its way: the tick starts no second one. */
+  private leitstandReading = false
   private readonly waiters = new Map<string, Waiter[]>()
   private lastReportAt = 0
   private dirty = true
@@ -178,17 +180,21 @@ export class SessionBridge {
   }
 
   /**
-   * Reads the owl-leitstand's board for the next report. A read that fails (no such mod, an engine that refuses) is
-   * no board, and said once in the debug log.
+   * Reads the owl-leitstand's board for the next report. The tick starts it and never waits for it, so a read that
+   * hangs holds up no report; the reports carry the board read last. A read that fails (no such mod, an engine that
+   * refuses) is no board, and said once in the debug log.
    */
   private async readLeitstand(host: Host) {
-    if (!this.cfg.leitstand || !host.leitstand) return
+    if (!this.cfg.leitstand || !host.leitstand || this.leitstandReading) return
+    this.leitstandReading = true
     try {
       this.leitstand = leitstandReport(await host.leitstand())
     } catch (err) {
       if (!this.leitstandFailed) host.log(`tessera-bridge: leitstand: ${err instanceof Error ? err.message : String(err)}`)
       this.leitstandFailed = true
       this.leitstand = null
+    } finally {
+      this.leitstandReading = false
     }
   }
 
@@ -290,7 +296,6 @@ export class SessionBridge {
   async report(host: Host): Promise<ReportReply | undefined> {
     if (this.ended) return undefined
     const now = await host.now()
-    await this.readLeitstand(host)
     const reply = await quietly(host, () => apiCall(host, this.cfg, '/report', this.body(now)))
     if (reply === undefined) return undefined
     this.lastReportAt = now
@@ -307,6 +312,7 @@ export class SessionBridge {
 
   /** The timer's tick: a report when something changed, a question is open, or the heartbeat is due. */
   async tick(host: Host) {
+    void this.readLeitstand(host)
     await this.sweepAgents(host)
     const now = await host.now()
     // A task not heard of for a day is taken as gone: out of the map, so it holds no place and no agent sweep.

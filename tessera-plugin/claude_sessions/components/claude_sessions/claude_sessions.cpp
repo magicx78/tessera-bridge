@@ -167,7 +167,8 @@ void ClaudeSessions::take_tile_data(JsonObjectConst data) {
   if (a.isNull()) return;
   Overview &o = overview_;
   // The sensor has no computer, detail or leitstand: a session that stays keeps what the last overview said of it,
-  // so the sessions card does not lose them until the next overview.
+  // so the sessions card does not lose them until the next overview. Its detail only while its state is the same: a
+  // new state's detail (another permission) is the next overview's to say.
   tessera::List<SessionRow> before;
   before.swap(o.rows);
   JsonArrayConst h = a["h"], names = a["names"], states = a["states"], ctx = a["ctx"], asks = a["asks"], q = a["q"];
@@ -183,7 +184,7 @@ void ClaudeSessions::take_tile_data(JsonObjectConst data) {
     for (const SessionRow &old : before) {
       if (std::strcmp(old.h, row.h) != 0) continue;
       copy(row.pc, old.pc);
-      copy(row.detail, old.detail);
+      if (!std::strcmp(old.state, row.state)) copy(row.detail, old.detail);
       copy(row.fb, old.fb);
       copy(row.up, old.up);
       break;
