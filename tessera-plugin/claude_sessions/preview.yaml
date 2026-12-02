@@ -205,7 +205,7 @@ commands:
     sessions:
       - { h: sab3, name: tessera-bridge, pc: workstation, state: ask, ctx: 37, asks: 2, q: qab7, detail: "" }
       - { h: sab5, name: homelab-docs, pc: workstation, state: perm, ctx: 62, asks: 0, q: "", detail: "Bash: rm -rf build", up: tessera-bridge }
-      - { h: sab1, name: garden-irrigation, pc: laptop, state: work, ctx: -1, asks: 0, q: "", detail: "" }
+      - { h: sab1, name: garden-irrigation, pc: laptop, state: work, ctx: -1, asks: 0, q: "", detail: "", fb: ok, up: tessera-bridge }
       - { h: sab8, name: openclaw, pc: laptop, state: idle, ctx: 5, asks: 0, q: "", detail: "", fb: stuck, up: garden-irrigation }
       - { h: sab9, name: solar-expansion, pc: laptop, state: lost, ctx: 80, asks: 0, q: "", detail: "", fb: done, up: garden-irrigation }
     limits:
