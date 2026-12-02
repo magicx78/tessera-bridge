@@ -15,6 +15,8 @@ export type HaConfig = {
   permissionHints: boolean
   /** How long a permission ask stays open before it is reported as "waiting for approval", in milliseconds. */
   hintDelayMs: number
+  /** The person has the owl-leitstand mod: its board (parents, findings) goes with every report. */
+  leitstand: boolean
 }
 
 export function readConfig(options: PluginOptions): HaConfig {
@@ -29,6 +31,7 @@ export function readConfig(options: PluginOptions): HaConfig {
     sessionName: str('sessionName', ''),
     permissionHints: str('permissionHints', 'on') !== 'off',
     hintDelayMs: Math.max(0, Math.min(120, Number(str('hintDelay', '8')) || 8)) * 1000,
+    leitstand: str('leitstand', 'off') === 'on',
   }
 }
 

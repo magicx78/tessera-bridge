@@ -4,6 +4,7 @@ import { AGENT_OVER, type BackgroundKind, type BackgroundStart, CALLS_MAX, MAX_T
 import { baseName, describeCall } from './describe'
 import { apiCall, quietly, type HaConfig, type Json } from './ha'
 import type { Host } from './host'
+import { leitstandReport, type LeitstandReport } from './leitstand'
 import { type DisplayAnswer, type ReportedQuestion, toReported } from './questions'
 
 /** How a session is doing, as the integration and the display show it. */
@@ -97,6 +98,8 @@ export class SessionBridge {
   limits: SessionRateLimit[] = []
   /** When `limits` was measured, in the host clock's milliseconds; 0 for never. */
   limitsAt = 0
+  /** The owl-leitstand's board as read before the last report; null without the option, the mod or a list it read. */
+  leitstand: LeitstandReport | null = null
   /** The questions of this session the display may answer, by tool_use_id. */
   readonly questions = new Map<string, ReportedQuestion>()
   /** Tool calls whose permission ask is still open, by tool_use_id. */
@@ -106,6 +109,9 @@ export class SessionBridge {
   /** The task ids each list of the engine's (`stop`, `agents`) has named as running, by list. */
   private readonly listed = new Map<string, Set<string>>()
   private agentsFailed = false
+  private leitstandFailed = false
+  /** A read of the leitstand's board is on its way: the tick starts no second one. */
+  private leitstandReading = false
   private readonly waiters = new Map<string, Waiter[]>()
   private lastReportAt = 0
   private dirty = true
@@ -168,6 +174,27 @@ export class SessionBridge {
           ...(t.total === undefined ? {} : { done: t.done ?? 0, total: t.total, note: t.note ?? '' }),
           ...(t.calls === undefined ? {} : { calls: t.calls }),
         })),
+      // Only with the option and a board: without them the report is the one it always was.
+      ...(this.leitstand ? { leitstand: this.leitstand } : {}),
+    }
+  }
+
+  /**
+   * Reads the owl-leitstand's board for the next report. The tick starts it and never waits for it, so a read that
+   * hangs holds up no report; the reports carry the board read last. A read that fails (no such mod, an engine that
+   * refuses) is no board, and said once in the debug log.
+   */
+  private async readLeitstand(host: Host) {
+    if (!this.cfg.leitstand || !host.leitstand || this.leitstandReading) return
+    this.leitstandReading = true
+    try {
+      this.leitstand = leitstandReport(await host.leitstand())
+    } catch (err) {
+      if (!this.leitstandFailed) host.log(`tessera-bridge: leitstand: ${err instanceof Error ? err.message : String(err)}`)
+      this.leitstandFailed = true
+      this.leitstand = null
+    } finally {
+      this.leitstandReading = false
     }
   }
 
@@ -285,6 +312,7 @@ export class SessionBridge {
 
   /** The timer's tick: a report when something changed, a question is open, or the heartbeat is due. */
   async tick(host: Host) {
+    void this.readLeitstand(host)
     await this.sweepAgents(host)
     const now = await host.now()
     // A task not heard of for a day is taken as gone: out of the map, so it holds no place and no agent sweep.

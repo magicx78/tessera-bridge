@@ -13,6 +13,7 @@ open question to land on.
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 import math
 import secrets
@@ -42,6 +43,11 @@ TASK_READ_LIMIT = TASK_LIMIT * 4
 AGE_LIMIT = 24 * 3600
 PROGRESS_LIMIT = 10_000
 CALLS_LIMIT = 1_000_000
+
+# What the owl-leitstand mod knows of the Desktop app's sessions, as a bridge reports it (`leitstand`): at most this
+# many rows per report, and the findings (`befund`) of its Hausmeister as the short codes the display reads.
+LEITSTAND_ROWS = 40
+BEFUND_CODES = {"geprueft": "ok", "haengt": "stuck", "archivierbar": "done"}
 
 STATE_ORDER = {"asking": 0, "permission": 1, "working": 2, "idle": 3, "lost": 4, "ended": 5}
 # The states in which a session does something or waits for the person: what the activity tile counts.
@@ -73,6 +79,10 @@ class Session:
     last_active: float = 0.0
     # What runs in its background, as it reported last: id, kind, title and the start on the registry's clock.
     tasks: list[dict[str, Any]] | None = None
+    # The owl-leitstand's board as this session read it last (`_board_of`); None when its bridge sends none.
+    board: dict[str, Any] | None = None
+    # The row of the boards found to be this session's own, kept while it still fits (`_own_row`).
+    board_row: str = ""
 
     def shown_state(self, now: float) -> str:
         if self.ended:
@@ -175,6 +185,29 @@ def _progress(raw: dict[str, Any]) -> tuple[int | None, int | None]:
     if done is None or total is None or total < 1 or not 0 <= done <= total:
         return None, None
     return done, total
+
+
+def _board_of(raw: Any) -> dict[str, Any] | None:
+    """The `leitstand` block of a report: `self` (the session's own id in the Desktop app, "" while unknown), `fetched`
+    (when the leitstand read its list, in its computer's milliseconds; 0 unknown) and the rows of the other Desktop
+    sessions by id, each with its folder, its parent's id and its finding's code. None when the report has none."""
+    if not isinstance(raw, dict):
+        return None
+    rows: dict[str, dict[str, str]] = {}
+    items = raw.get("rows")
+    for item in items[:LEITSTAND_ROWS] if isinstance(items, list) else []:
+        row_id = _text(item.get("id"), 64) if isinstance(item, dict) else ""
+        if not row_id or row_id in rows:
+            continue
+        rows[row_id] = {
+            "title": _text(item.get("title"), NAME_LIMIT),
+            "cwd": _text(item.get("cwd"), 256),
+            "parent": _text(item.get("parent"), 64),
+            "befund": BEFUND_CODES.get(item.get("befund"), "") if isinstance(item.get("befund"), str) else "",
+        }
+    fetched = raw.get("fetched")
+    fetched = fetched if isinstance(fetched, (int, float)) and not isinstance(fetched, bool) and math.isfinite(fetched) else 0
+    return {"self": _text(raw.get("self"), 64), "fetched": fetched, "rows": rows}
 
 
 def _parts_of(raw: Any) -> list[dict[str, Any]]:
@@ -295,6 +328,7 @@ class Registry:
         if session.state != "permission":
             session.announced_hint = ""
         self._take_tasks(session, body.get("tasks"), now)
+        session.board = _board_of(body.get("leitstand"))
         self._sync_questions(session, body, now)
         self._changed()
         return {"ok": True, "handle": session.handle, "questions": self._statuses(session, body)}
@@ -471,9 +505,68 @@ class Registry:
             key=lambda q: q.created,
         )
 
+    @staticmethod
+    def _own_row(session: Session, merged: dict[str, dict[str, str]], live: list[Session]) -> str:
+        """The id of the session's own row in its computer's boards, "" when it is not sure. A board never lists its own
+        session, so: the id its children name as their parent, else its engine id, else (a live session only) the one
+        row of its folder that its own board lacks and every live board read no earlier than its own lists. A board
+        read earlier may list a session archived since. A row found so stays while it fits: when its own board is the
+        newest, nothing proves it anew."""
+        board = session.board
+        if board and board["self"] in merged:
+            return board["self"]
+        for row_id in (session.session_id, f"local_{session.session_id}"):
+            if row_id in merged:
+                return row_id
+        # An empty board read no list (a terminal session): it would take any row of its folder for its own.
+        if session not in live or not board or not board["rows"] or not session.cwd:
+            return ""
+
+        def fits(row_id: str) -> bool:
+            row = merged.get(row_id)
+            return row is not None and row_id not in board["rows"] and row["cwd"] == session.cwd
+
+        newer = [s.board["rows"] for s in live if s is not session and s.board["fetched"] >= board["fetched"]]
+        found = [i for i in merged if fits(i) and newer and all(i in rows for rows in newer)]
+        if len(found) == 1:
+            session.board_row = found[0]
+        elif not fits(session.board_row):
+            session.board_row = ""
+        return session.board_row
+
+    def leitstand(self, now: float) -> dict[str, dict[str, str]]:
+        """Per session key, what the owl-leitstand says of it: its finding (`fb`: ok, stuck, done) and its parent
+        (`up`: the parent's name on the display, else its title in the app). Only from the boards of live sessions of
+        its own computer, the newest board's row standing; a row two sessions claim is nobody's."""
+        found: dict[str, dict[str, str]] = {}
+        by_instance: dict[str, list[Session]] = {}
+        for session in self.sessions.values():
+            by_instance.setdefault(session.instance, []).append(session)
+        for sessions in by_instance.values():
+            live = [s for s in sessions if s.board is not None and s.shown_state(now) not in ("lost", "ended")]
+            merged: dict[str, dict[str, str]] = {}
+            for session in sorted(live, key=lambda s: s.board["fetched"]):
+                merged.update(session.board["rows"])
+            if not merged:
+                continue
+            own = {s.key: self._own_row(s, merged, live) for s in sessions}
+            claims = Counter(row_id for row_id in own.values() if row_id)
+            own = {key: row_id if claims[row_id] == 1 else "" for key, row_id in own.items()}
+            name_of = {row_id: s.name for s in sessions if (row_id := own[s.key])}
+            for session in sessions:
+                row = merged.get(own[session.key])
+                if row is None:
+                    continue
+                parent = row["parent"]
+                up = name_of.get(parent) or (merged[parent]["title"] if parent in merged else "")
+                found[session.key] = {"fb": row["befund"], "up": _text(up, NAME_LIMIT)}
+        return found
+
     def overview(self, now: float) -> dict[str, Any]:
-        """Every session for the display's list, and the limits; the display pages through it."""
+        """Every session for the display's list, and the limits; the display pages through it. With an owl-leitstand,
+        a session whose row is found also carries `fb` and `up` where they say something."""
         sessions = []
+        leitstand = self.leitstand(now)
         for session in self._ordered(now):
             open_questions = self.open_questions(session)
             sessions.append(
@@ -486,6 +579,7 @@ class Registry:
                     "asks": len(open_questions),
                     "q": open_questions[0].handle if open_questions else "",
                     "detail": _text(session.detail, 96),
+                    **{k: v for k, v in leitstand.get(session.key, {}).items() if v},
                 }
             )
         return {"sessions": sessions, "limits": self.limits_summary(now)}

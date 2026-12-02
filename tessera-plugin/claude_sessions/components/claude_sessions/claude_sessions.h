@@ -21,6 +21,10 @@ struct SessionRow {
   int asks = 0;
   char q[12] = "";         // the first open question's handle, "" for none
   char detail[100] = "";   // what it waits for on the PC
+  // From the owl-leitstand, when the person has it (the mod's option): the finding of its Hausmeister (ok, stuck,
+  // done; "" none) and the session that started this one (its name; "" none). Only in get_overview's answer.
+  char fb[8] = "";
+  char up[28] = "";
 };
 
 struct Overview {

@@ -84,6 +84,15 @@ static std::string percent_word(const tessera::Plugin *plugin, int percent) {
   return std::to_string(percent) + "%";
 }
 
+// The owl-leitstand's finding as a word ("stuck", "can be archived", "checked"); "" for none or a code it does not know.
+static std::string finding_word(const tessera::Plugin *plugin, const char *code) {
+  if (!code[0]) return "";
+  std::string key = "fb_";
+  key += code;
+  const char *word = plugin->text(key.c_str());
+  return word ? word : "";
+}
+
 static std::string ctx_word(const tessera::Plugin *plugin, int percent) {
   if (percent < 0) return plugin->text("ctx_unknown");
   return tessera::format(plugin->text("ctx"), percent);
@@ -157,7 +166,11 @@ void ClaudeSessions::take_tile_data(JsonObjectConst data) {
   JsonObjectConst a = data["attributes"];
   if (a.isNull()) return;
   Overview &o = overview_;
-  o.rows.clear();
+  // The sensor has no computer, detail or leitstand: a session that stays keeps what the last overview said of it,
+  // so the sessions card does not lose them until the next overview. Its detail only while its state is the same: a
+  // new state's detail (another permission) is the next overview's to say.
+  tessera::List<SessionRow> before;
+  before.swap(o.rows);
   JsonArrayConst h = a["h"], names = a["names"], states = a["states"], ctx = a["ctx"], asks = a["asks"], q = a["q"];
   const size_t n = h.size();
   for (size_t i = 0; i < n; ++i) {
@@ -168,6 +181,14 @@ void ClaudeSessions::take_tile_data(JsonObjectConst data) {
     row.ctx = i < ctx.size() ? (ctx[i] | -1) : -1;
     row.asks = i < asks.size() ? (asks[i] | 0) : 0;
     copy(row.q, i < q.size() ? (q[i] | "") : "");
+    for (const SessionRow &old : before) {
+      if (std::strcmp(old.h, row.h) != 0) continue;
+      copy(row.pc, old.pc);
+      if (!std::strcmp(old.state, row.state)) copy(row.detail, old.detail);
+      copy(row.fb, old.fb);
+      copy(row.up, old.up);
+      break;
+    }
     o.rows.push_back(row);
   }
   o.count = std::atoi(data["state"] | "0");
@@ -198,6 +219,8 @@ static void parse_overview(Overview &o, JsonObjectConst result) {
     row.asks = s["asks"] | 0;
     copy(row.q, s["q"] | "");
     copy(row.detail, s["detail"] | "");
+    copy(row.fb, s["fb"] | "");
+    copy(row.up, s["up"] | "");
     open += row.asks;
     if (std::strcmp(row.state, "end") != 0) o.rows.push_back(row);
   }
@@ -1909,9 +1932,14 @@ class SessionsCard : public tessera::Card {
       if (row.ctx >= 0) { if (!line.empty()) line += " · "; line += ctx_word(plugin_, row.ctx); }
       if (row.detail[0] && !std::strcmp(row.state, "perm")) { if (!line.empty()) line += " · "; line += row.detail; }
       if (line.empty()) line = ctx_word(plugin_, row.ctx);
+      // The owl-leitstand's word on it, first, as it is what the person acts on; and who started it, last.
+      const std::string finding = finding_word(plugin_, row.fb);
+      if (!finding.empty()) line = finding + " · " + line;
+      if (row.up[0]) line += " · " + tessera::fill(plugin_->text("started_by"), "n", row.up);
       lv_obj_set_size(row_line_[i], width_ - 2 * pad, line2_);
       lv_obj_set_pos(row_line_[i], pad, ui::px(2) + line1_);
       ui::set_text(row_line_[i], line);
+      ui::set_color(row_line_[i], std::strcmp(row.fb, "stuck") ? theme::MUTED : theme::INK);
       y += row_h_ + gap_;
     }
   }

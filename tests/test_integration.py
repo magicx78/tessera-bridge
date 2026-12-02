@@ -290,6 +290,24 @@ async def test_background_tool_calls_reach_the_sensor_and_the_service(hass, hass
     assert [(t["title"], t["calls"]) for t in reply["tasks"]] == [("Build", -1), ("Activity tile", 12)]
 
 
+async def test_the_leitstand_reaches_the_overview_and_leaves_the_sensor_alone(hass, hass_client):
+    """Two Desktop sessions whose bridges send the owl-leitstand's board: the child's finding and parent come with the
+    overview; the sensor's attributes stay what they were (the screen takes 16 per tile)."""
+    await setup_entry(hass)
+    client = await hass_client()
+    parent = {"id": "local_m", "title": "Router plan", "cwd": "/p/router", "parent": "", "befund": ""}
+    child = {"id": "local_c", "title": "Router tests", "cwd": "/p/tests", "parent": "local_m", "befund": "haengt"}
+    await post_report(client, session="m", name="router", cwd="/p/router", leitstand={"self": "", "rows": [child]})
+    await post_report(client, session="c", name="tests", cwd="/p/tests", leitstand={"self": "", "rows": [parent]})
+    await hass.async_block_till_done()
+    reply = await hass.services.async_call(DOMAIN, "get_overview", {}, blocking=True, return_response=True)
+    sessions = {s["name"]: s for s in reply["sessions"]}
+    assert (sessions["tests"]["fb"], sessions["tests"]["up"]) == ("stuck", "router")
+    assert "fb" not in sessions["router"]
+    attributes = hass.states.get("sensor.claude_sessions").attributes
+    assert not {"fb", "up", "leitstand"} & set(attributes)
+
+
 async def test_get_background_is_empty_without_tasks(hass):
     await setup_entry(hass)
     reply = await hass.services.async_call(DOMAIN, "get_background", {}, blocking=True, return_response=True)

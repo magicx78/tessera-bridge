@@ -6,6 +6,7 @@ import { backgroundStart, endedTasks, progressReport, shortenCommand, stoppedTas
 import { baseName, describeCall } from '../hooks/describe'
 import { readConfig } from '../hooks/ha'
 import type { Host } from '../hooks/host'
+import { LEITSTAND_ROWS, leitstandReport } from '../hooks/leitstand'
 import { toReported, toToolAnswers } from '../hooks/questions'
 import { POLL_MS, SessionBridge } from '../hooks/session'
 
@@ -1165,4 +1166,121 @@ test('a question opens one dialog when the bookkeeping after it fails, and is no
   expect(result.result?.answers).toEqual({ 'Weiter machen?': 'Ja' })
   expect(failed(ha, 'AskUserQuestion').length).toBe(1)
   expect(ha.lastReport()?.state).toBe('idle')
+})
+
+// ---- The owl-leitstand mod's board, with the option `leitstand` on ----
+
+/** The board as owl-leitstand keeps it in its state: a shaped value (`board-3`), rows straight from list_sessions. */
+function leitstandBoard(more: Record<string, unknown> = {}) {
+  return {
+    shape: 'board-3',
+    value: {
+      rows: [
+        { id: 'local_c', title: 'Router tests', cwd: '/p/tests', isRunning: false, lastActivityAt: 1, startedBy: 'local_me', pr: null, link: null },
+        { id: 'local_d', title: 'Router docs', cwd: '/p/docs', isRunning: true, lastActivityAt: 2, startedBy: 'local_me', pr: 'PR 7 merged', link: null },
+        { id: 'local_x', title: 'Elsewhere', cwd: '/p/x', isRunning: false, lastActivityAt: 3, startedBy: null, pr: null, link: null },
+      ],
+      befunde: {
+        local_c: { status: 'haengt', note: 'waits for me', at: 1 },
+        local_d: { status: 'archivierbar', note: '', at: 1 },
+        local_x: { status: 'whatever', note: '', at: 1 },
+      },
+      ownChildren: ['local_c', 'local_d'],
+      fetchedAt: 10,
+      error: null,
+      ...more,
+    },
+  }
+}
+
+test("the leitstand's board is read as rows with parent and finding; its own children name the session", () => {
+  const report = leitstandReport(leitstandBoard())
+  expect(report?.self).toBe('local_me')
+  // When the leitstand read its list: the integration trusts a newer board over an older one.
+  expect(report?.fetched).toBe(10)
+  expect(report?.rows).toEqual([
+    { id: 'local_c', title: 'Router tests', cwd: '/p/tests', parent: 'local_me', befund: 'haengt' },
+    { id: 'local_d', title: 'Router docs', cwd: '/p/docs', parent: 'local_me', befund: 'archivierbar' },
+    { id: 'local_x', title: 'Elsewhere', cwd: '/p/x', parent: '', befund: '' },
+  ])
+  // Children that name two parents (one archived) name nobody for sure.
+  const mixed = leitstandBoard()
+  ;(mixed.value.rows[1] as { startedBy: string | null }).startedBy = 'local_other'
+  expect(leitstandReport(mixed)?.self).toBe('')
+})
+
+test("a leitstand that read no list, or no board at all, is no board", () => {
+  expect(leitstandReport(leitstandBoard({ error: 'keine Liste' }))).toBe(null)
+  expect(leitstandReport(leitstandBoard({ fetchedAt: 0 }))).toBe(null)
+  expect(leitstandReport(undefined)).toBe(null)
+  expect(leitstandReport({ shape: 'board-3', value: 'nonsense' })).toBe(null)
+})
+
+test("a leitstand board is bounded as the integration bounds it", () => {
+  const rows = Array.from({ length: 70 }, (_, i) => ({ id: `local_${i}`, title: 'T'.repeat(300), cwd: '/p', startedBy: null }))
+  const report = leitstandReport({ shape: 'board-3', value: { rows, befunde: {}, ownChildren: [], fetchedAt: 1, error: null } })
+  expect(report?.rows.length).toBe(LEITSTAND_ROWS)
+  expect(report?.rows[0]?.title.length).toBe(48)
+})
+
+function mockLeitstand(on: Parameters<TestBody>[1], board: unknown) {
+  on('state.get', () => ({ value: { value: board, version: board === undefined ? 0 : 1 } }))
+}
+
+test('with the option leitstand on, the report carries the board', { options: { ...OPTIONS, leitstand: 'on' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const ha = mockHa(on)
+  mockLeitstand(on, leitstandBoard())
+  await start($)
+  await clock.advance(16_000)
+  const leitstand = ha.lastReport()?.leitstand as { self: string; rows: unknown[] }
+  expect(leitstand.self).toBe('local_me')
+  expect(leitstand.rows.length).toBe(3)
+})
+
+test('with the option leitstand off (the default), the report is as before', { options: OPTIONS }, async ($, on) => {
+  const clock = mock.clock(on)
+  const ha = mockHa(on)
+  mockLeitstand(on, leitstandBoard())
+  await start($)
+  await clock.advance(16_000)
+  expect(ha.reports().length).toBeGreaterThan(0)
+  expect(ha.reports().every(r => !('leitstand' in r))).toBe(true)
+})
+
+test('with the option on but no owl-leitstand installed, the report is as before', { options: { ...OPTIONS, leitstand: 'on' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const ha = mockHa(on)
+  mockLeitstand(on, undefined)
+  await start($)
+  await clock.advance(16_000)
+  expect(ha.reports().every(r => !('leitstand' in r))).toBe(true)
+})
+
+test('a leitstand read that fails leaves the report standing', { options: { ...OPTIONS, leitstand: 'on' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const ha = mockHa(on)
+  on('state.get', () => {
+    throw new Error('no such plugin')
+  })
+  await start($)
+  await clock.advance(16_000)
+  expect(ha.reports().length).toBeGreaterThan(0)
+  expect(ha.reports().every(r => !('leitstand' in r))).toBe(true)
+})
+
+test("a long folder goes whole as far as the integration cuts it, so a session's own folder still matches", () => {
+  const cwd = '/p/' + 'd'.repeat(400)
+  const rows = [{ id: 'local_a', title: 'A', cwd, startedBy: null }]
+  const report = leitstandReport({ shape: 'board-3', value: { rows, befunde: {}, ownChildren: [], fetchedAt: 1, error: null } })
+  expect(report?.rows[0]?.cwd).toBe(cwd)
+})
+
+test('a leitstand read that never answers holds up no report', { options: { ...OPTIONS, leitstand: 'on' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const ha = mockHa(on)
+  on('state.get', () => new Promise(() => {}))
+  await start($)
+  await clock.advance(16_000)
+  expect(ha.reports().length).toBeGreaterThan(0)
 })

@@ -67,6 +67,10 @@ export const register: Register = (on, options) => {
         model: () => $.session.model(),
         usage: () => $.session.usage(),
         agents: () => $.agent.list(),
+        // Another mod's value, read only: the reference is untyped, as this mod does not depend on owl-leitstand.
+        ...(cfg.leitstand
+          ? { leitstand: async () => ((await $.state.get({ plugin: 'owl-leitstand', key: 'board' } as never)) as { value?: unknown }).value }
+          : {}),
       }
       const session = await bridge.session(host)
       await pushUsage(host, session)

@@ -4,9 +4,9 @@
 
 **Alle laufenden Claude-Code-Sessions auf den Tessera-Touchscreens in Home Assistant – und Claudes Fragen direkt am Screen beantworten.**
 
-![Mod](https://img.shields.io/badge/Mod-0.2.10-7c3aed)
-![Integration](https://img.shields.io/badge/Integration-0.2.8-41bdf5)
-![Tessera--Plugin](https://img.shields.io/badge/Tessera--Plugin-0.1.11-f59e0b)
+![Mod](https://img.shields.io/badge/Mod-0.2.11-7c3aed)
+![Integration](https://img.shields.io/badge/Integration-0.2.9-41bdf5)
+![Tessera--Plugin](https://img.shields.io/badge/Tessera--Plugin-0.1.13-f59e0b)
 ![HACS](https://img.shields.io/badge/HACS-Custom-41bdf5)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-green)
 
@@ -66,7 +66,7 @@ Mehrere Sessions dürfen gleichzeitig fragen, auch von verschiedenen Rechnern. G
 
 Dazu kommen:
 
-- **Sessions-Karte** – jede Session mit Rechner, Kontext und dem, worauf sie wartet, seitenweise.
+- **Sessions-Karte** – jede Session mit Rechner, Kontext und dem, worauf sie wartet, seitenweise. Mit dem Mod **owl-leitstand** (zur Wahl, siehe „Mit owl-leitstand“) dazu der Befund des Hausmeisters und wer die Session gestartet hat.
 - **Frage-Karte** – die Optionen als Tasten. Mehrere Teile kommen nacheinander, bei Mehrfachauswahl gibt es eine Senden-Taste, dazu **Am PC**.
 - **Popup** bei einer neuen Frage oder einer wartenden Freigabe. Beides lässt sich in den Plugin-Einstellungen abschalten, die Schalter „Frage als Popup“ und „Freigabe als Popup“ wirken sofort, auch wenn du sie in Home Assistant umlegst.
 - **Einstellungszeile „Ansage“** – Sprachausgabe, Signalton oder nichts. Es ist derselbe Wert wie die Option der Integration.
@@ -114,8 +114,9 @@ Danach die Optionen setzen, unter `/plugin` → Installed → tessera-bridge:
 | `sessionName` | Name für die Sessions dieser Installation. Bleibt er leer, wird der Projektordner genommen. | leer |
 | `permissionHints` | `on`: wartende Freigaben werden am Screen als Hinweis gezeigt | `on` |
 | `hintDelay` | So viele Sekunden muss eine Freigabe-Anfrage am PC offen sein, bevor der Hinweis kommt. | `8` |
+| `leitstand` | `on`: du hast auch den Mod **owl-leitstand**. Sein Stand (wer welche Session gestartet hat, die Befunde des Hausmeisters) geht mit nach Home Assistant und auf die Sessions-Karte. `off`: davon wird nichts gelesen oder gesendet. | `off` |
 
-In offenen Sessions danach `/reload-plugins` ausführen oder neue Sessions starten. Hintergrund-Aufgaben melden nur Sessions, die mit Mod 0.2.2 oder neuer gestartet wurden. Den Fortschritt eines Agents melden nur Sessions ab Mod 0.2.4; er kommt aus den Schritt-Werkzeugen `mcp__clawd-hq__step` und `mcp__savvy-progress__step`, die der Agent in seiner Schleife aufruft. Ab Mod 0.2.5 liest der Mod sie aus der Antwort des Modells, denn mit Mod 0.2.4 kamen sie in einer echten Session nie an. Er zählt außerdem die übrigen Werkzeug-Aufrufe eines Agents (`bg_calls` ab Integration 0.2.6), auch wenn der Agent keine Schritte meldet. Ab Mod 0.2.9 bewegt ein Schritt den Balken erst, wenn das Schritt-Werkzeug ihn angenommen hat; einen abgelehnten Schritt (etwa eine Notiz über 80 Zeichen) zeigt der Balken nicht mehr. Ab Mod 0.2.10 ändert sich für die Anzeige nichts: nur die Typsicherheit des Codes und ein stabiler Test.
+In offenen Sessions danach `/reload-plugins` ausführen oder neue Sessions starten. Hintergrund-Aufgaben melden nur Sessions, die mit Mod 0.2.2 oder neuer gestartet wurden. Den Fortschritt eines Agents melden nur Sessions ab Mod 0.2.4; er kommt aus den Schritt-Werkzeugen `mcp__clawd-hq__step` und `mcp__savvy-progress__step`, die der Agent in seiner Schleife aufruft. Ab Mod 0.2.5 liest der Mod sie aus der Antwort des Modells, denn mit Mod 0.2.4 kamen sie in einer echten Session nie an. Er zählt außerdem die übrigen Werkzeug-Aufrufe eines Agents (`bg_calls` ab Integration 0.2.6), auch wenn der Agent keine Schritte meldet. Ab Mod 0.2.9 bewegt ein Schritt den Balken erst, wenn das Schritt-Werkzeug ihn angenommen hat; einen abgelehnten Schritt (etwa eine Notiz über 80 Zeichen) zeigt der Balken nicht mehr. Ab Mod 0.2.10 ändert sich für die Anzeige nichts: nur die Typsicherheit des Codes und ein stabiler Test. Ab Mod 0.2.11 gibt es die Option `leitstand` (siehe „Mit owl-leitstand“).
 
 Willst du nur für eine Session einen Checkout laden, geht das mit `claude --plugin-dir /pfad/zu/tessera-bridge`.
 
@@ -175,6 +176,17 @@ sequenceDiagram
 ```
 
 War der PC schneller, meldet der Mod das bei der Integration an. Kam der Screen dort noch früher an, bekommt das Modell die Antwort vom Screen.
+
+## Mit owl-leitstand
+
+Wer neben tessera-bridge auch den Mod [owl-leitstand](https://github.com/magicx78/owl-leitstand) nutzt (Planung und Sitzungsverwaltung in der Desktop-App), kann dessen Stand auf den Screens sehen. Das ist eine Wahl, die Option `leitstand` des Mods (ab Mod 0.2.11), Standard `off`:
+
+- **`off`** – alles wie bisher. Der Mod liest nichts vom Leitstand, ein Bericht an Home Assistant sieht aus wie vorher.
+- **`on`** – vor jedem Bericht liest der Mod den Stand des Leitstands (nur lesen, der Leitstand bleibt unverändert) und schickt ihn mit: je Sitzung der Desktop-App Titel, Ordner, wer sie gestartet hat und der Befund (geprüft, hängt, kann ins Archiv). Ohne installierten Leitstand gibt es nichts zu lesen, und der Bericht bleibt wie vorher.
+
+Die Integration (ab 0.2.9) ordnet jeder Session ihre Zeile zu. Eine Zeile über die eigene Sitzung kennt ein Leitstand nicht, die App nennt die eigene Sitzung nie. Darum steht die eigene Zeile einer Session in den Listen der anderen Sessions desselben Rechners: Es ist die eine Zeile in ihrem Ordner, die die anderen nennen und ihre eigene Liste nicht. Hat die Session selbst Unter-Sitzungen gestartet, nennen diese sie als Haupt-Sitzung, das gilt dann zuerst. Gezählt werden dabei nur Listen von Sessions, die gerade melden, und nur, wenn alle mindestens so frischen Listen die Zeile nennen: Eine ältere Liste kann noch eine Sitzung nennen, die inzwischen archiviert ist. Ist es nicht eindeutig (zwei Sessions im selben Ordner, die keine andere Liste trennt, oder zwei Sessions, die dieselbe Zeile für sich halten), zeigt die Karte für diese Session nichts statt etwas Falsches.
+
+Auf der Sessions-Karte steht dann in der zweiten Zeile vorne der Befund („hängt“ in voller Schrift, „kann ins Archiv“, „geprüft“) und hinten „von <Haupt-Session>“. Die Sensoren bleiben, wie sie sind; die Kacheln ändern sich nicht. Archiviert wird weiter nur im Leitstand.
 
 ## Gut zu wissen
 
