@@ -1,0 +1,27 @@
+# Checks for pull requests and main. Reads only; never tags or releases (release.yml does that, on main).
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Registry and release version
+        run: |
+          python3 -m pip install --quiet pytest pytest-asyncio
+          python3 -m pytest -q tests/test_registry.py tests/test_release_version.py
