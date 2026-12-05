@@ -1,0 +1,59 @@
+# A GitHub release for every new integration version on main.
+#
+# The Marketplace (formerly HACS) installs the newest release, not main. Without a release per version an update
+# there puts an old integration back, and a config entry the newer code already migrated stops loading.
+#
+# Runs only on main: on a push that changes the manifest, or started by hand (Actions -> Release -> Run workflow).
+# Pull requests never reach this workflow; they run checks.yml.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - custom_components/tessera_claude/manifest.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Version check
+        run: python3 -m pip install --quiet pytest && python3 -m pytest -q tests/test_release_version.py
+
+      - name: Decide
+        id: decide
+        run: python3 .github/scripts/release_version.py | tee -a "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        if: steps.decide.outputs.action == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.decide.outputs.tag }}
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "Tessera Claude $VERSION" \
+            --generate-notes \
+            --latest
+
+      - name: Nothing to do
+        if: steps.decide.outputs.action == 'exists'
+        run: echo "Tag ${{ steps.decide.outputs.tag }} exists already."
