@@ -24,13 +24,16 @@ export function readConfig(options: PluginOptions): HaConfig {
     const v = options[key]
     return typeof v === 'string' ? v.trim() : fallback
   }
+  // "0" is no delay; only an empty or unreadable value is the default.
+  const hintDelay = str('hintDelay', '')
+  const hintSeconds = hintDelay === '' || Number.isNaN(Number(hintDelay)) ? 8 : Number(hintDelay)
   return {
     url: str('haUrl', 'http://homeassistant.local:8123').replace(/\/+$/, ''),
     token: str('haToken', ''),
     instanceName: str('instanceName', ''),
     sessionName: str('sessionName', ''),
     permissionHints: str('permissionHints', 'on') !== 'off',
-    hintDelayMs: Math.max(0, Math.min(120, Number(str('hintDelay', '8')) || 8)) * 1000,
+    hintDelayMs: Math.max(0, Math.min(120, hintSeconds)) * 1000,
     leitstand: str('leitstand', 'off') === 'on',
   }
 }
