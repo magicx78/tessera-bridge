@@ -190,7 +190,7 @@ export const register: Register = (on, options) => {
         const status = first.status
         const answers = status.status === 'answered' && status.answer ? toToolAnswers(question, status.answer) : null
         if (answers) {
-          h.toast('Antwort vom Tessera-Screen übernommen')
+          h.toast('Answer taken from the Tessera screen')
           return toolResult(e.questions, answers)
         }
         // Cancelled, or an answer that does not fit: the dialog in the app stands.
@@ -204,7 +204,7 @@ export const register: Register = (on, options) => {
       if (claim && !claim.accepted && claim.by === 'display' && claim.answer) {
         const answers = toToolAnswers(question, claim.answer)
         if (answers) {
-          h.toast('Antwort vom Tessera-Screen übernommen')
+          h.toast('Answer taken from the Tessera screen')
           return toolResult(e.questions, answers)
         }
       }

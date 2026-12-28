@@ -54,7 +54,14 @@ class Announcer:
         elif kind == "hint":
             self.hass.bus.async_fire(EVENT_HINT, event)
             if self.hints:
-                await self.say(f"{event.get('session', '')} wartet auf eine Freigabe am PC.")
+                await self.say(self.hint_text(event.get("session", "")))
+
+    def hint_text(self, session: str) -> str:
+        """The spoken hint in the language of the options (Home Assistant's own when empty): German, else English."""
+        language = (self.language or self.hass.config.language or "").lower()
+        if language.split("-")[0].split("_")[0] == "de":
+            return f"{session} wartet auf eine Freigabe am PC."
+        return f"{session} is waiting for an approval on the PC."
 
     async def say(self, text: str) -> None:
         if not self.player or self.notify == NOTIFY_NONE:

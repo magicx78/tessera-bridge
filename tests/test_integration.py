@@ -205,6 +205,24 @@ async def test_a_hint_follows_the_mode(hass, hass_client):
     assert entry.options["notify"] == "tone"
 
 
+async def test_the_spoken_hint_follows_the_language(hass, hass_client):
+    calls = async_mock_service(hass, "chime_tts", "say")
+    await setup_entry(hass, {"player": "media_player.kitchen", "notify": "speech", "language": "en-GB"})
+    client = await hass_client()
+    await post_report(client, state="permission", detail="Bash: ls")
+    await hass.async_block_till_done()
+    assert calls[0].data["message"].endswith("is waiting for an approval on the PC.")
+
+
+async def test_the_spoken_hint_is_german_by_default(hass, hass_client):
+    calls = async_mock_service(hass, "chime_tts", "say")
+    await setup_entry(hass, {"player": "media_player.kitchen", "notify": "speech"})
+    client = await hass_client()
+    await post_report(client, state="permission", detail="Bash: ls")
+    await hass.async_block_till_done()
+    assert calls[0].data["message"].endswith("wartet auf eine Freigabe am PC.")
+
+
 async def test_an_entry_not_migrated_yet_still_reads_the_old_speak(hass, hass_client):
     calls = async_mock_service(hass, "chime_tts", "say")
     # Version 2 with the old key: the announcer falls back from `speak` when `notify` is absent.

@@ -19,7 +19,10 @@ Alle laufenden Claude-Code-Sessions auf dem Screen: welche arbeiten, auf eine An
 ## Einrichten
 
 1. In Home Assistant die Integration Tessera Claude installieren (HACS, eigenes Repository `https://github.com/magicx78/tessera-bridge`, oder `custom_components/tessera_claude` nach `/config/custom_components/` kopieren), neu starten, unter Einstellungen → Integrationen hinzufügen. Player, Gong und Sprachausgabe dort sind optional (Chime TTS).
-2. In Claude Code den Mod tessera-bridge installieren (`/plugin marketplace add magicx78/tessera-bridge`, dann `/plugin install tessera-bridge@tessera-bridge`) und in dessen Optionen die Home-Assistant-URL und ein Long-Lived-Token setzen. Jede Session, die den Mod lädt, meldet sich selbst.
+2. In Claude Code den Mod tessera-bridge installieren (`/plugin marketplace add magicx78/tessera-bridge`, dann `/plugin install tessera-bridge@tessera-bridge`) und in dessen Optionen die Home-Assistant-URL und ein langlebiges Zugriffstoken setzen. Jede Session, die den Mod lädt, meldet sich selbst. Das Token:
+   - Am besten für einen eigenen Home-Assistant-Benutzer **ohne Administratorrechte** anlegen (Einstellungen → Personen → Benutzer → Benutzer hinzufügen, *Administrator* aus lassen): ein Token darf alles, was sein Benutzer darf. Sind in den Optionen der Integration **Erlaubte Nutzer** eingetragen, diesen Benutzer dort ergänzen.
+   - Als dieser Benutzer anmelden, das Profil öffnen (dein Name unten links) → **Sicherheit** → **Langlebige Zugriffstoken** → **Token erstellen**, und kopieren: Home Assistant zeigt es nur einmal.
+   - Das Token liegt in den Optionen des Mods, auf jedem PC, den du einrichtest. Nimm ein Token je PC; fällt ein PC weg, lösche sein Token auf derselben Seite.
 3. Dieses Plugin in Tessera zu einem Screen hinzufügen: Plugins → **Mit Link hinzufügen** → `https://github.com/magicx78/tessera-bridge/tree/main/tessera-plugin/claude_sessions`. Als Sessions-Sensor `sensor.claude_sessions` wählen. Der Screen wird einmal gebaut.
 4. Im Layout die gewünschten Kacheln platzieren (Gruppe Plugins): **Claude-Sessions**, **Claude aktiv**, **Claude-Limits** mit `sensor.claude_sessions`, **Claude im Hintergrund** mit `sensor.claude_background`; optional **Claude-Fragen** in einer oberen Leiste. Die Animation von **Claude aktiv** und das Fenster von **Claude-Limits** wählst du in den Einstellungen der Kachel.
 5. Einstellungen → Plugins → Claude-Sessions: ob eine neue Frage oder eine wartende Freigabe ein Popup öffnet, und was angesagt wird (**Ansage**: Sprachausgabe, Signalton oder nichts; braucht die Integration 0.2.5).
@@ -35,6 +38,17 @@ Alle laufenden Claude-Code-Sessions auf dem Screen: welche arbeiten, auf eine An
 - Die Animation macht einen Schritt pro Sekunde mit der Uhr der Kachel: dafür läuft kein eigener Timer auf dem Screen.
 - Texte am Screen sind durch den Transport begrenzt: eine Frage reist in Zeilen zu höchstens 48 Bytes, höchstens sechs; eine lange Optionsbeschreibung wird gekürzt.
 
+## Erprobte Boards
+
+- Waveshare ESP32-P4-Module-DEV-KIT mit 7"-DSI-Touchdisplay, 800x480.
+
+Alle anderen Boards: nur als Bilder der Vorschau, nicht auf einem echten Screen.
+
 ## Datenschutz
 
-Nichts verlässt dein Zuhause: der Screen spricht nur mit Home Assistant, Home Assistant mit den Claude-Code-Sessions auf deinen Rechnern. Das Plugin nutzt keinen Webdienst.
+Nichts verlässt dein Zuhause: der Screen spricht nur mit Home Assistant, und der Mod auf deinen Rechnern auch. Das Plugin nutzt keinen Webdienst. Was Claude auf deinem PC tut, wird aber im Haus sichtbar. Darum solltest du wissen, was du einrichtest:
+
+- **Was der Mod an Home Assistant schickt:** Name und vollen Pfad des Projektordners, den Namen des Rechners (Option **Computer name**, falls ausgefüllt), das Modell, den Kontext und die Limits des Kontos; Claudes Fragen mit allen Optionen; die Titel der Hintergrund-Aufgaben (bei einer Shell ohne Beschreibung ihren gekürzten Befehl) und die Notizen eines Agents; und bei einer wartenden Freigabe die **Befehlszeile, den Dateipfad oder die URL**, um die es geht. Mit der Option **owl-leitstand** auch Titel und Ordner der anderen Sitzungen der Desktop-App.
+- **Wohin dieser Text geht:** die Zeile einer Freigabe steht auf jedem Screen mit diesem Plugin. Sie und der Text einer Frage gehen außerdem auf den Event-Bus von Home Assistant (`tessera_claude_hint`, `tessera_claude_question`), Session-Namen und Aufgabentitel stehen in den Attributen der Sensoren. Die Datenbank von Home Assistant speichert das alles wie jedes andere Ereignis und jeden anderen Zustand. **Ein Befehl kann ein Passwort oder einen Schlüssel enthalten**, und dann steht auch das in der Datenbank.
+- **Weniger schicken:** die Option **Permission hints** des Mods auf `off` stellen, dann wird keine Zeile einer Freigabe geschickt. Sollen die Ereignisse nicht in die Datenbank, die beiden Namen in der `configuration.yaml` unter `recorder:` → `exclude:` → `event_types:` eintragen.
+- **Wer einen Screen berühren kann, kann Claudes Fragen beantworten**, und die Session arbeitet mit dieser Antwort weiter. Nimm das Plugin nicht auf einen Screen in einem Raum, in dem das nicht in Ordnung ist. Freigaben werden nie am Screen beantwortet.

@@ -82,7 +82,7 @@ export async function quietly<T>(host: Host, fn: () => Promise<T>): Promise<T | 
     host.log(`tessera-bridge: ${message}`)
     if (!hasWarned) {
       hasWarned = true
-      host.toast(`Tessera-Bridge: Home Assistant nicht erreichbar (${message})`)
+      host.toast(`Tessera bridge: Home Assistant is not reachable (${message})`)
     }
     return undefined
   }
