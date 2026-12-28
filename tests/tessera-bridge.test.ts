@@ -1284,3 +1284,67 @@ test('a leitstand read that never answers holds up no report', { options: { ...O
   await clock.advance(16_000)
   expect(ha.reports().length).toBeGreaterThan(0)
 })
+
+test('a hint delay of 0 is no delay; an empty or unreadable one is the default', () => {
+  const delay = (hintDelay: string) => readConfig({ ...OPTIONS, hintDelay }).hintDelayMs
+  expect([delay('0'), delay('3'), delay('500')]).toEqual([0, 3_000, 120_000])
+  expect([delay(''), delay('soon')]).toEqual([8_000, 8_000])
+})
+
+test('a change made while a report is on its way goes out at the next tick, not at the heartbeat', async () => {
+  const clock = { now: 1_000 }
+  const s = new SessionBridge('i', 's', readConfig(OPTIONS))
+  const states: unknown[] = []
+  let answer = () => {}
+  const host = {
+    ...bareHost(clock),
+    fetch: (_: string, init: { body: string }) => {
+      states.push((JSON.parse(init.body) as { state: string }).state)
+      return new Promise(resolve => {
+        answer = () => resolve({ status: 200, ok: true, headers: {}, text: '{"ok": true}' })
+      })
+    },
+  } as unknown as Host
+  const first = s.report(host)
+  while (states.length === 0) await Promise.resolve()
+  s.working = true
+  s.touch()
+  answer()
+  await first
+  clock.now += POLL_MS
+  const tick = s.tick(host)
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  answer()
+  await tick
+  expect(states).toEqual(['idle', 'working'])
+})
+
+test('a report Home Assistant did not take is sent again at the next tick', async () => {
+  const clock = { now: 1_000 }
+  const s = new SessionBridge('i', 's', readConfig(OPTIONS))
+  let calls = 0
+  const host = {
+    ...bareHost(clock),
+    fetch: async () => {
+      calls += 1
+      return { status: calls === 1 ? 200 : 503, ok: calls === 1, headers: {}, text: '{"ok": true}' }
+    },
+  } as unknown as Host
+  await s.report(host)
+  s.touch()
+  await s.tick(host)
+  await s.tick(host)
+  expect(calls).toBe(3)
+})
+
+test('a session resumed under its id goes on above the seq it reported last', () => {
+  // A resume or a reload of the mod starts a new bridge; the integration drops a report whose seq is below the last.
+  const before = new SessionBridge('i', 's', readConfig(OPTIONS))
+  let last = 0
+  for (let i = 0; i < 50; i++) last = before.body(1_000_000 + i * POLL_MS).seq as number
+  const after = new SessionBridge('i', 's', readConfig(OPTIONS))
+  const first = after.body(1_000_000 + 60 * POLL_MS).seq as number
+  expect(first).toBeGreaterThan(last)
+  // Two reports in one millisecond, or a clock set back, still rise.
+  expect(after.body(5).seq as number).toBeGreaterThan(first)
+})

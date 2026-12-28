@@ -4,7 +4,7 @@
 
 **Alle laufenden Claude-Code-Sessions auf den Tessera-Touchscreens in Home Assistant – und Claudes Fragen direkt am Screen beantworten.**
 
-![Mod](https://img.shields.io/badge/Mod-0.2.12-7c3aed)
+![Mod](https://img.shields.io/badge/Mod-0.2.13-7c3aed)
 ![Integration](https://img.shields.io/badge/Integration-0.2.10-41bdf5)
 ![Tessera--Plugin](https://img.shields.io/badge/Tessera--Plugin-0.1.14-f59e0b)
 ![HACS](https://img.shields.io/badge/HACS-Custom-41bdf5)

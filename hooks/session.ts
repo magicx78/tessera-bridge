@@ -143,7 +143,9 @@ export class SessionBridge {
 
   /** The report the integration gets: the whole state of the session, so a lost report costs nothing. */
   body(now = 0): Json {
-    this.seq += 1
+    // Above the last one, and above what an earlier bridge of this session sent (a resume or a reload of the mod keeps the
+    // session's id): the integration drops a report with a lower seq, so counting from 1 again would mute the session.
+    this.seq = Math.max(this.seq + 1, now)
     return {
       instance: this.instance,
       session: this.sessionId,
@@ -296,10 +298,14 @@ export class SessionBridge {
   async report(host: Host): Promise<ReportReply | undefined> {
     if (this.ended) return undefined
     const now = await host.now()
-    const reply = await quietly(host, () => apiCall(host, this.cfg, '/report', this.body(now)))
-    if (reply === undefined) return undefined
-    this.lastReportAt = now
+    // Cleared before the report is made, not once it is answered: a change in between is not in it and needs the next.
     this.dirty = false
+    const reply = await quietly(host, () => apiCall(host, this.cfg, '/report', this.body(now)))
+    if (reply === undefined) {
+      this.dirty = true
+      return undefined
+    }
+    this.lastReportAt = now
     const statuses = (reply.questions ?? {}) as Record<string, QuestionStatus>
     for (const [id, status] of Object.entries(statuses)) {
       const question = this.questions.get(id)

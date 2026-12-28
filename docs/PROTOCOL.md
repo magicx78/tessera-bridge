@@ -51,7 +51,7 @@ the session is open (the reply doubles as the poll):
 
 ```json
 {
-  "instance": "k3j9x2ab", "session": "7c0e…", "seq": 42,
+  "instance": "k3j9x2ab", "session": "7c0e…", "seq": 1764612000000,
   "name": "tessera-bridge", "instance_name": "workstation", "model": "claude", "cwd": "/home/me/tessera-bridge",
   "state": "asking",                      // idle | working | asking | permission
   "detail": "",                           // the permission hint's text while state is permission
@@ -95,7 +95,8 @@ never waiting for it before a report: a read that hangs holds up no report.
 
 Reply: `{ "ok": true, "handle": "sab3", "questions": { "toolu_01…": { "status": "open|answered|cancelled|unknown",
 "by": "display|pc", "answer": { "p0": ["o1"] }, "nonce": "…", "handle": "qab7" } } }`. A report with a `seq` lower than
-the last one seen changes nothing (`"stale": true`) but is still answered as a poll. A question the session no longer
+the last one seen changes nothing (`"stale": true`) but is still answered as a poll; the mod's `seq` is at least its
+computer's clock in milliseconds, so a session resumed under the same id goes on above its last one. A question the session no longer
 lists is cancelled; one listed with another nonce is a new registration (new handle), the old one over.
 
 ### `/api/tessera_claude/v1/claim`
