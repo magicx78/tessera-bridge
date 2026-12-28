@@ -41,7 +41,6 @@ Alle laufenden Claude-Code-Sessions auf dem Screen: welche arbeiten, auf eine An
 ## Erprobte Boards
 
 - Waveshare ESP32-P4-Module-DEV-KIT mit 7"-DSI-Touchdisplay, 800x480.
-- Waveshare ESP32-S3-Touch-LCD-4B, 4", 480x480.
 
 Alle anderen Boards: nur als Bilder der Vorschau, nicht auf einem echten Screen.
 
