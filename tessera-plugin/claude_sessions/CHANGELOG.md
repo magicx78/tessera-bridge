@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.14
+- The README says what the mod sends to Home Assistant, where that text is kept, who can answer Claude's questions, how to make the access token, and which boards the plugin ran on. Worth reading once if you already use the plugin.
+- The sessions tile names the layout memory it really takes (2200 instead of 1600 bytes). Nothing to do.
+
 ## 0.1.13
 - For people who also use the **owl-leitstand** mod (planning and session management in Claude Code): the sessions card shows what the leitstand knows of a session, on its second line: its Hausmeister's finding first ("stuck", "can be archived", "checked"; a stuck session's line in full ink) and the session that started it last ("from router"). It is a choice: turn on the option **owl-leitstand** of the tessera-bridge mod (`/plugin` → Installed → tessera-bridge) on each computer that has the leitstand. Off (the default), the card looks exactly as before. Needs the integration 0.2.9 and the mod 0.2.11.
 - The sessions card keeps a session's computer (and its permission detail, while its state stays the same) when the tile's data arrives between two overviews (before they went missing for a moment).

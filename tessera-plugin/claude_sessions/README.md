@@ -19,7 +19,10 @@ Every running Claude Code session on the screen: which ones work, wait for an an
 ## Set up
 
 1. In Home Assistant, install the Tessera Claude integration (HACS, custom repository `https://github.com/magicx78/tessera-bridge`, or copy `custom_components/tessera_claude` into `/config/custom_components/`), restart, add it under Settings → Integrations. A sound player, chime and speech engine there are optional (Chime TTS).
-2. In Claude Code, install the tessera-bridge mod (`/plugin marketplace add magicx78/tessera-bridge`, then `/plugin install tessera-bridge@tessera-bridge`) and set the Home Assistant URL and a long-lived access token in its options. Every session that loads the mod reports itself.
+2. In Claude Code, install the tessera-bridge mod (`/plugin marketplace add magicx78/tessera-bridge`, then `/plugin install tessera-bridge@tessera-bridge`) and set the Home Assistant URL and a long-lived access token in its options. Every session that loads the mod reports itself. The token:
+   - Best make it for a Home Assistant user of its own that is **not an administrator** (Settings → People → Users → Add user, leave *Administrator* off): a token can do everything its user can. If you filled **Allowed users** in the integration's options, add that user there.
+   - Log in as that user, open the profile (your name at the bottom left) → **Security** → **Long-lived access tokens** → **Create token**, and copy it: Home Assistant shows it once.
+   - The token is kept in the mod's options, on each PC you set it up on. Make one token per PC; when a PC goes, delete its token on the same page.
 3. Add this plugin to a screen in Tessera: Plugins → **Add with a link** → `https://github.com/magicx78/tessera-bridge/tree/main/tessera-plugin/claude_sessions`. When asked for the sessions sensor, choose `sensor.claude_sessions`. The screen builds once.
 4. In Layout, place the tiles you want (Plugins group): **Claude sessions**, **Claude active**, **Claude limits** with `sensor.claude_sessions`, **Claude in the background** with `sensor.claude_background`; optionally the **Claude questions** item in a top bar. The animation of **Claude active** and the window of **Claude limits** are chosen in the tile's settings.
 5. Settings → Plugins → Claude sessions: whether a new question or a waiting permission opens a popup, and what is announced (**Announce**: Speech, Tone or Nothing; needs the integration 0.2.5).
@@ -35,6 +38,18 @@ Every running Claude Code session on the screen: which ones work, wait for an an
 - The animation moves one step a second with the tile's clock: no timer runs on the screen for it.
 - Texts on the screen are bounded by the transport: a question travels as lines of up to 48 bytes, at most six lines; a long option description is cut.
 
+## Boards tried
+
+- Waveshare ESP32-P4-Module-DEV-KIT with a 7" 800x480 DSI touch screen.
+- Waveshare ESP32-S3-Touch-LCD-4B, 4" 480x480.
+
+Every other board: only as pictures of the bench, not on a real screen.
+
 ## Privacy
 
-Nothing leaves your home: the screen talks to Home Assistant only, and Home Assistant talks to the Claude Code sessions on your computers. The plugin uses no web service.
+Nothing leaves your home: the screen talks to Home Assistant only, and the mod on your computers talks to Home Assistant only. The plugin uses no web service. But what Claude does on your PC becomes visible in the house, so know what you set up:
+
+- **What the mod sends to Home Assistant:** the project folder's name and its full path, the computer's name (the option **Computer name**, if you fill it), the model, the context and the account's limits; Claude's questions with all their options; the titles of background tasks (a shell without a description: its shortened command) and an agent's progress notes; and for a permission prompt that waits, the **command line, file path or URL** it is about. With the option **owl-leitstand** on, also the titles and folders of the other sessions in the Desktop app.
+- **Where that text goes:** a permission prompt's line shows on every screen with this plugin. It and the text of a question also go on Home Assistant's event bus (`tessera_claude_hint`, `tessera_claude_question`), and session names and task titles are attributes of the sensors. Home Assistant's database keeps all of these like any other event and state. **A command can hold a password or a key**, and then that is in the database too.
+- **To send less:** set the mod's option **Permission hints** to `off`, and no line of a permission prompt is sent. To keep the events out of the database, name the two events under `recorder:` → `exclude:` → `event_types:` in Home Assistant's `configuration.yaml`.
+- **Anyone who can touch a screen can answer Claude's questions**, and the session goes on with that answer. Do not put the plugin on a screen in a room where that is not all right. Permission prompts are never answered on the screen.
