@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.16
+- The tiles "Claude active" and "Claude in the background" can be the whole page: pick the size "Whole page" in the layout editor. On a grid of three by three cells or more the page is laid out anew, not stretched: "Claude active" writes the number, the time and the title larger, lists every session (not only the active ones) with its context fill and state, puts the account's limits on the last line, and gives the animation the whole right half; "Claude in the background" writes each task larger, with a second line (its session and "2 of 3 steps · 67%" or "5 actions") and a thicker bar. On a smaller grid the whole page looks like a tile of those cells. The smaller sizes stay as they were.
+- A new option "Instrument look" on both tiles, off at first: the card is dark in the light and the dark look, like a gauge, and the words, bars and animation are drawn in the instrument's colours (the working colour is its green glow; amber for an approval and the red ground for a question stay). Nothing changes while it is off.
+- Needs plugin API 0.28 (Tessera 0.4.98, firmware 0.61.0, or newer): update the screen's firmware first. The tiles keep their places; nothing to re-add.
+
 ## 0.1.15
 - The background tile and card show an agent as the **owl-leitstand** mod shows it on the PC: its name and what it does, its state (at work, done, error, stopped), how long, and its progress in the same words, "2 of 5 steps · 40%". Agents that ended stay on the card for up to 30 minutes, three at most. Needs the integration 0.3.0, the tessera-bridge mod 0.3.0 with its option **owl-leitstand** on, and owl-leitstand 0.7.0.
 - A bar only where a task says how far it is. Before, a task without a report had a bar that filled with its age and looked like progress.
