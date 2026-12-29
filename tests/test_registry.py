@@ -737,3 +737,58 @@ def test_an_agent_carries_its_name_and_percent_and_ended_ones_stay_a_while():
     assert [a["id"] for a in r.finished(5020)] == ["e1"]
     r.report(report("pc1", "a", 2, "A", "idle", ended="garbage"), now=5201)
     assert r.finished(5201) == []
+
+
+def roadmap(title="Leitstand", done=2, total=5, running=("Fahrplan",), following=("Clawd", "Bilder")):
+    return {"title": title, "done": done, "total": total, "running": list(running), "next": list(following)}
+
+
+def test_a_roadmap_names_the_stages_at_work_first():
+    r = Registry()
+    r.report(report("pc1", "a", 1, "owl-leitstand", roadmap=roadmap()), now=0)
+    assert r.roadmaps(now=1) == [
+        {"title": "Leitstand", "name": "Leitstand", "done": 2, "total": 5, "running": 1, "stages": ["Fahrplan", "Clawd", "Bilder"]}
+    ]
+    # Without a title the session's name stands; a report without a roadmap takes it away.
+    r.report(report("pc1", "a", 2, "owl-leitstand", roadmap=roadmap(title="")), now=2)
+    assert r.roadmaps(now=2)[0]["name"] == "owl-leitstand"
+    r.report(report("pc1", "a", 3, "owl-leitstand"), now=3)
+    assert r.roadmaps(now=3) == []
+
+
+def test_one_project_in_two_sessions_is_one_row_and_a_lost_session_has_none():
+    r = Registry()
+    r.report(report("pc1", "a", 1, roadmap=roadmap(done=2)), now=0)
+    r.report(report("pc1", "b", 1, roadmap=roadmap(done=3)), now=0)
+    r.report(report("pc2", "c", 1, roadmap=roadmap(done=1)), now=0)
+    assert [row["done"] for row in r.roadmaps(now=1)] == [3, 1]
+    r.report(report("pc1", "a", 2, roadmap=roadmap(done=2)), now=2)
+    assert [row["done"] for row in r.roadmaps(now=2)] == [3, 1]
+    assert r.roadmaps(now=2 + LOST_AFTER + 1) == []
+
+
+def test_the_project_at_work_leads():
+    r = Registry()
+    r.report(report("pc1", "a", 1, roadmap=roadmap("Alt")), now=0)
+    r.report(report("pc1", "b", 1, state="working", roadmap=roadmap("Neu")), now=5)
+    assert [row["name"] for row in r.roadmaps(now=6)] == ["Neu", "Alt"]
+
+
+@pytest.mark.parametrize(
+    "raw", [None, "x", [], {}, {"done": 3, "total": 2}, {"done": 0, "total": 0}, {"done": True, "total": 2}]
+)
+def test_a_roadmap_without_a_sound_count_is_none(raw):
+    r = Registry()
+    r.report(report("pc1", "a", 1, roadmap=raw), now=0)
+    assert r.roadmaps(now=1) == []
+
+
+def test_roadmaps_are_bounded():
+    r = Registry()
+    many = roadmap(running=["x" * 99] * 9, following=[1, "", "y" * 99] + ["z"] * 9)
+    for i in range(9):
+        r.report(report("pc1", f"s{i}", 1, roadmap={**many, "title": f"P{i}" + "p" * 99}), now=0)
+    rows = r.roadmaps(now=1)
+    assert len(rows) == 6
+    assert rows[0]["running"] == 2 and len(rows[0]["stages"]) <= 5
+    assert max(len(s) for s in rows[0]["stages"]) == 36 and len(rows[0]["name"]) == 24

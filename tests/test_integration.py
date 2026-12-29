@@ -631,3 +631,17 @@ async def test_the_background_answer_carries_agents_and_stays_small(hass, hass_c
     answer = await hass.services.async_call(DOMAIN, "get_background", {}, blocking=True, return_response=True)
     assert 5 <= len(answer["tasks"]) <= 10
     assert len(json.dumps(answer, ensure_ascii=False).encode()) <= 2900
+
+
+async def test_a_roadmap_reaches_its_sensor(hass, hass_client):
+    await setup_entry(hass)
+    client = await hass_client()
+    assert hass.states.get("sensor.claude_roadmap").state == "0"
+    plan = {"title": "Leitstand", "done": 2, "total": 5, "running": ["Fahrplan"], "next": ["Clawd"]}
+    assert (await post_report(client, roadmap=plan)).status == 200
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.claude_roadmap")
+    assert state.state == "1"
+    assert state.attributes["rm_names"] == ["Leitstand"]
+    assert (state.attributes["rm_done"], state.attributes["rm_total"], state.attributes["rm_run"]) == ([2], [5], [1])
+    assert [state.attributes[f"rm_s{i}"] for i in range(1, 6)] == [["Fahrplan"], ["Clawd"], [""], [""], [""]]

@@ -64,6 +64,14 @@ struct BackgroundRow {
   char note[124] = "";
 };
 
+// A project's roadmap (docs/roadmap.json, read by the owl-leitstand mod): how many of its stages are done, and the ones
+// ahead as its card on the PC names them, the first `run` of them at work.
+struct RoadmapRow {
+  char name[36] = "";
+  int done = 0, total = 0, run = 0;
+  char stage[5][52] = {"", "", "", "", ""};
+};
+
 struct Option {
   char id[8] = "";
   char label[52] = "";

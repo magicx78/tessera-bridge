@@ -78,12 +78,13 @@ export const register: Register = (on, options) => {
         ...(cfg.leitstand
           ? {
               leitstand: async () => {
-                const [board, self, agents] = (await Promise.all([
+                const [board, self, agents, roadmap] = (await Promise.all([
                   $.state.get({ plugin: 'owl-leitstand', key: 'board' } as never),
                   $.state.get({ plugin: 'owl-leitstand', key: 'self' } as never),
                   $.state.get({ plugin: 'owl-leitstand', key: 'agents' } as never),
+                  $.state.get({ plugin: 'owl-leitstand', key: 'fahrplan' } as never),
                 ])) as Array<{ value?: unknown }>
-                return { board: board?.value, self: self?.value, agents: agents?.value }
+                return { board: board?.value, self: self?.value, agents: agents?.value, roadmap: roadmap?.value }
               },
             }
           : {}),

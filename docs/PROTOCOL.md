@@ -102,6 +102,13 @@ those that ended in the last 30 minutes, three at most, in `ended`:
 was not heard). A key of its own, so an older integration does not take them for running ones. An agent the leitstand
 has no card of is reported as before.
 
+From mod 0.4.0 (integration 0.4.0, owl-leitstand 0.8.0) a report also has the project's roadmap, when the leitstand's
+card shows one (its state `fahrplan`, read from the project's `docs/roadmap.json`; the bridge never opens the file):
+`"roadmap": { "title", "done": 3, "total": 7, "running": ["…"], "next": ["…"] }`, at most 2 stages at work and 3 next.
+It stands beside `leitstand`, not in it, and is absent without a file, with one that cannot be read, or without a stage.
+Sessions of one instance whose roadmaps have the same title are one project; the one further along stands. A lost or
+ended session shows none.
+
 `tasks` lists the session's background tasks (`kind`: shell, agent, monitor, workflow; `age` in seconds, as the clocks differ). `done`, `total` and `note` come from the step tools (`mcp__clawd-hq__step`, `mcp__savvy-progress__step`) a background agent calls in its loop, matched to the task by the Agent tool's `agentId`; a task without a report carries none of them. The mod reads them from the model's response of the agent's loop (`turn.step`, its `toolUses`), not from the tool call: a step tool is answered inside its owner plugin's own `tool.call` hook, which no hook beneath it and no PostToolUse ever hears. `calls` counts the agent's tool calls that ran so far (agents only, from 0), from the `tool.call` hook once the call returned a result without error: a call the model asked for but that was refused (permission, a hook's deny) or failed is not counted, and step reports are none. What the screen can show of an agent that reports no step, for example because its type's tool list lacks the step tool. A changed count rides on the next report (the 15 s heartbeat at the latest); a step is reported at once. A background shell or monitor an agent's loop starts is that agent's: it ends with the agent, and when a session has more than 8 tasks, a task past 24 hours goes first, then the oldest shell or monitor, then the oldest of the rest. Bounds on both sides: `age` 0..86400 (a non-finite age is 0), `total` and `done` at most 10000 (`done` <= `total`), `calls` at most 1000000; the integration reads at most the first 32 entries of `tasks`. The integration cuts `note` to 40 chars and keeps at most 16 tasks per session.
 
 Reply: `{ "ok": true, "handle": "sab3", "questions": { "toolu_01…": { "status": "open|answered|cancelled|unknown",
@@ -157,6 +164,7 @@ later one (a second display, a double tap, the PC) is refused with the reason.
 |---|---|---|
 | `sensor.claude_sessions` | sessions alive | `rev`, `event` (`question:qab7` / `hint:sab5`, changes with every new one), `event_rev`, `open`, and parallel lists of at most 12 sessions, asking ones first: `h`, `names` (≤24 chars), `states`, `ctx` (-1 unknown), `asks`, `q` (the first open question's handle, `""` for none); `active` (sessions working, asking or waiting for approval; a lost one is not), `active_since` (epoch since which the oldest of them is active without a break, 0 for none), `last_active` (epoch of the last activity, 0 for none); the limits `l5h`, `l5h_at` (epoch), `lwk`, `lwk_at`, `lx_names`, `lx`; `notify` (`speech`, `tone` or `none`, the announce mode) |
 | `sensor.claude_background` | background tasks | parallel lists, newest first, at most 10: `bg_titles`, `bg_kinds`, `bg_sess`, `bg_at` (epoch), `bg_hm` (local `HH:MM`), `bg_done` (-1 unknown), `bg_total` (0 unknown), `bg_calls` (an agent's tool calls, -1 unknown), `bg_names` (an agent's name, `""` for none), `bg_pct` (-1 unknown) |
+| `sensor.claude_roadmap` | projects with a roadmap | parallel lists, at most 6 projects, those at work first: `rm_names`, `rm_done`, `rm_total`, `rm_run` (how many of the stages below are at work), `rm_s1` … `rm_s5` (the stages ahead, those at work first, `""` for none, cut to 36 chars). Unrecorded |
 | `sensor.claude_questions` | open questions | `questions` (handle, session, text), `event`, `event_rev` |
 | `sensor.claude_limit_5h`, `sensor.claude_limit_week` | percent used, `unknown` until reported | `resets_at`, `resets_in` |
 | `sensor.claude_5h_reset` | `1h 09m` | `resets_at` |

@@ -1932,6 +1932,259 @@ class BackgroundTile : public tessera::Tile {
   lv_obj_t *row_track_[MAX_TASK_ROWS]{}, *row_fill_[MAX_TASK_ROWS]{}, *row_sub_[MAX_TASK_ROWS]{};
 };
 
+// ---- The roadmap tile: how far each project is, what is at work and what comes next ----
+
+// All four of the glyphs every screen carries (tile_icons.py of Tessera): one of another name draws an empty box.
+static constexpr uint32_t ICON_ROADMAP = 0xF07D9;     // map-marker-outline
+static constexpr uint32_t ICON_STAGE_WORK = 0xF040A;  // play
+static constexpr uint32_t ICON_STAGE_NEXT = 0xF09DE;  // circle-medium
+static constexpr uint32_t ICON_STAGE_DONE = 0xF012C;  // check
+static constexpr int MAX_ROADMAPS = 6;
+static constexpr int MAX_STAGES = 5;
+static constexpr int MAX_STAGE_LINES = 12;
+
+// The rows of the roadmap sensor: its parallel lists. A count that makes no sense leaves its project out.
+static void parse_roadmaps(tessera::List<RoadmapRow> &rows, JsonObjectConst a) {
+  static const char *const KEYS[MAX_STAGES] = {"rm_s1", "rm_s2", "rm_s3", "rm_s4", "rm_s5"};
+  rows.clear();
+  JsonArrayConst names = a["rm_names"], done = a["rm_done"], total = a["rm_total"], run = a["rm_run"];
+  for (size_t i = 0; i < names.size() && i < static_cast<size_t>(MAX_ROADMAPS); ++i) {
+    RoadmapRow row;
+    copy(row.name, names[i] | "");
+    row.done = i < done.size() ? (done[i] | -1) : -1;
+    row.total = std::min(i < total.size() ? (total[i] | 0) : 0, MAX_STEPS);
+    if (row.total < 1 || row.done < 0 || row.done > row.total) continue;
+    int stages = 0;
+    for (const char *key : KEYS) {
+      JsonArrayConst list = a[key];
+      const char *stage = i < list.size() ? (list[i] | "") : "";
+      if (!*stage) break;
+      copy(row.stage[stages++], stage);
+    }
+    row.run = std::max(0, std::min(stages, i < run.size() ? (run[i] | 0) : 0));
+    rows.push_back(row);
+  }
+}
+
+static int stage_count(const RoadmapRow &row) {
+  int n = 0;
+  while (n < MAX_STAGES && row.stage[n][0]) ++n;
+  return n;
+}
+
+// Rounded down, as the PC reckons it: 100 only when every stage is done.
+static int roadmap_percent(const RoadmapRow &row) { return row.done * 100 / row.total; }
+
+class RoadmapTile : public tessera::Tile {
+ public:
+  explicit RoadmapTile(ClaudeSessions *plugin) : plugin_(plugin) {}
+
+  void create(const tessera::TileContext &c) override {
+    width_ = c.width;
+    height_ = c.height;
+    columns_ = c.columns;
+    rows_ = c.rows;
+    name_ = c.name && *c.name ? c.name : plugin_->text("roadmap_title");
+    const bool large = ui::large();
+    gap_ = ui::px(large ? 6 : 4);
+    bar_h_ = std::max(3, ui::px(large ? 6 : 4));
+    icon_ = ui::label(c.parent, Font::ICON_SMALL, theme::MUTED);
+    title_ = ui::label(c.parent, Font::TITLE, theme::INK);
+    head_ = std::max(ui::line_height(Font::TITLE), ui::line_height(Font::ICON_SMALL));
+    big_ = ui::label(c.parent, Font::VALUE, theme::INK);
+    lv_obj_set_style_text_align(big_, LV_TEXT_ALIGN_CENTER, 0);
+    note_ = ui::label(c.parent, Font::BODY, theme::MUTED);
+    for (int i = 0; i < MAX_ROADMAPS; ++i) {
+      row_name_[i] = ui::label(c.parent, Font::BODY, theme::INK);
+      row_count_[i] = ui::label(c.parent, Font::BODY, theme::MUTED);
+      lv_obj_set_style_text_align(row_count_[i], LV_TEXT_ALIGN_RIGHT, 0);
+      row_track_[i] = bar_block(c.parent, theme::TRACK);
+      row_fill_[i] = bar_block(row_track_[i], theme::ACCENT);
+    }
+    for (int i = 0; i < MAX_STAGE_LINES; ++i) {
+      stage_icon_[i] = ui::label(c.parent, Font::ICON_SMALL, theme::MUTED);
+      stage_text_[i] = ui::label(c.parent, Font::BODY, theme::INK_SOFT);
+    }
+  }
+
+  void on_state(JsonObjectConst data) override {
+    wait_ = data["wait"] | "";
+    has_entity_ = !data["state"].isNull();
+    JsonObjectConst a = data["attributes"];
+    if (has_entity_ && !a.isNull() && !a["rm_names"].isNull()) {
+      parse_roadmaps(plans_, a);
+      valid_ = true;
+      ESP_LOGD(TAG, "Roadmap data: %u projects", (unsigned) plans_.size());
+    }
+    paint();
+  }
+
+  void on_theme() override { paint(); }
+
+ private:
+  void paint() {
+    const bool ready = has_entity_ && valid_;
+    const bool any = ready && !plans_.empty();
+    ui::set_text(title_, roomy::plain(name_));
+    ui::set_color(title_, theme::INK);
+    ui::set_text(icon_, ui::icon(ICON_ROADMAP));
+    ui::set_tone(icon_, any ? Tone::ACCENT : Tone::NORMAL, theme::MUTED);
+    const int icon_w = ui::line_height(Font::ICON_SMALL) + ui::px(4);
+    lv_obj_set_pos(icon_, 0, (head_ - ui::line_height(Font::ICON_SMALL)) / 2);
+    lv_obj_set_pos(title_, icon_w, (head_ - ui::line_height(Font::TITLE)) / 2);
+    lv_obj_set_width(title_, std::max(1, width_ - icon_w));
+    for (int i = 0; i < MAX_ROADMAPS; ++i) {
+      hide(row_name_[i], true);
+      hide(row_count_[i], true);
+      hide(row_track_[i], true);
+    }
+    for (int i = 0; i < MAX_STAGE_LINES; ++i) {
+      hide(stage_icon_[i], true);
+      hide(stage_text_[i], true);
+    }
+    const int body_h = ui::line_height(Font::BODY);
+    if (!any) {
+      hide(big_, true);
+      const char *key = !has_entity_ || wait_ == "wrong_entity" ? "choose_roadmap_sensor"
+                        : !ready                                 ? "loading"
+                                                                 : "roadmap_none";
+      note(plugin_->text(key), head_ + gap_, LV_TEXT_ALIGN_LEFT);
+      return;
+    }
+
+    const int bar_gap = std::max(1, gap_ / 2);
+    const int room = height_ - head_ - gap_;
+    if ((columns_ < 2 && rows_ < 2) || room < body_h + bar_gap + bar_h_) {
+      paint_one(body_h);
+      return;
+    }
+    hide(big_, true);
+    hide(note_, true);
+
+    // A project takes a line (its name, its count) and a bar; a stage a line of its own. Written larger where all of it
+    // fits that way.
+    const int total = static_cast<int>(plans_.size());
+    int all_stages = 0;
+    for (const RoadmapRow &plan : plans_) all_stages += std::max(1, stage_count(plan));
+    const auto row_h = [](Font f) { return ui::line_height(f); };
+    const auto stage_h = [](Font f) { return std::max(ui::line_height(f), ui::line_height(Font::ICON_SMALL)); };
+    Font face = Font::BODY;
+    if (all_stages <= MAX_STAGE_LINES &&
+        total * (row_h(Font::BODY_LARGE) + bar_gap + bar_h_) + (total - 1) * gap_ +
+                all_stages * (stage_h(Font::BODY_LARGE) + bar_gap) <= room)
+      face = Font::BODY_LARGE;
+    const int text_h = row_h(face), line_h = stage_h(face);
+    const int block_h = text_h + bar_gap + bar_h_;
+
+    // Every project that fits gets its block, but the first keeps room for its stage at work where the tile is two rows
+    // high or more; then what is left goes to the stages, one for each project before the first gets all of its own.
+    const int first = rows_ >= 2 && block_h + bar_gap + line_h <= room ? bar_gap + line_h : 0;
+    int shown = 1;
+    while (shown < total && (shown + 1) * block_h + shown * gap_ + first <= room) ++shown;
+    int left = std::min(MAX_STAGE_LINES, (room - shown * block_h - (shown - 1) * gap_) / (line_h + bar_gap));
+    int lines[MAX_ROADMAPS] = {};
+    for (int i = 0; i < shown && left > 0; ++i) {
+      lines[i] = 1;  // the stage at work, the next one, or that all is done
+      --left;
+    }
+    for (int i = 0; i < shown && left > 0; ++i) {
+      const int more = std::min(left, std::max(0, stage_count(plans_[i]) - lines[i]));
+      lines[i] += more;
+      left -= more;
+    }
+
+    int y = head_ + gap_, line = 0;
+    for (int i = 0; i < shown; ++i) {
+      const RoadmapRow &plan = plans_[i];
+      const bool complete = plan.done == plan.total;
+      const std::string percent = tessera::format(plugin_->text("background_percent"), roadmap_percent(plan));
+      std::string count = tessera::fill(
+          tessera::fill(plugin_->text("roadmap_stages"), "a", std::to_string(plan.done)).c_str(), "b",
+          std::to_string(plan.total));
+      count += " · " + percent;
+      // In a narrow tile the name goes before the count: the percent alone stays.
+      if (ui::text_width(count, face) > width_ / 2) count = percent;
+      const int count_w = std::min(width_ / 2, ui::text_width(count, face) + ui::px(4));
+      hide(row_name_[i], false);
+      ui::set_font(row_name_[i], face);
+      lv_obj_set_size(row_name_[i], std::max(1, width_ - count_w - ui::px(4)), text_h);
+      lv_obj_set_pos(row_name_[i], 0, y);
+      ui::set_text(row_name_[i], plan.name);
+      ui::set_color(row_name_[i], theme::INK);
+      hide(row_count_[i], false);
+      ui::set_font(row_count_[i], face);
+      lv_obj_set_size(row_count_[i], count_w, text_h);
+      lv_obj_set_pos(row_count_[i], width_ - count_w, y);
+      ui::set_text(row_count_[i], count);
+      ui::set_color(row_count_[i], theme::MUTED);
+      y += text_h + bar_gap;
+      paint_bar(row_track_[i], row_fill_[i], 0, y, width_, bar_h_, plan.done * 1000 / plan.total,
+                complete ? Tone::GOOD : Tone::ACCENT);
+      hide(row_fill_[i], plan.done == 0);
+      y += bar_h_;
+      const int stages = stage_count(plan);
+      for (int s = 0; s < lines[i]; ++s) {
+        if (s >= stages && !complete) break;
+        y += bar_gap;
+        const bool work = s < plan.run;
+        lv_obj_t *icon = stage_icon_[line], *text = stage_text_[line];
+        ++line;
+        hide(icon, false);
+        hide(text, false);
+        ui::set_font(text, face);
+        ui::set_text(icon, ui::icon(complete ? ICON_STAGE_DONE : work ? ICON_STAGE_WORK : ICON_STAGE_NEXT));
+        ui::set_tone(icon, complete ? Tone::GOOD : work ? Tone::ACCENT : Tone::NORMAL, theme::MUTED);
+        lv_obj_set_pos(icon, 0, y + (line_h - ui::line_height(Font::ICON_SMALL)) / 2);
+        lv_obj_set_size(text, std::max(1, width_ - icon_w), text_h);
+        lv_obj_set_pos(text, icon_w, y + (line_h - text_h) / 2);
+        ui::set_text(text, complete ? plugin_->text("roadmap_complete") : plan.stage[s]);
+        ui::set_color(text, work ? theme::INK : theme::MUTED);
+        y += line_h;
+      }
+      y += gap_;
+    }
+  }
+
+  // One cell, or no room for a bar: the percent of the first project big, under it its stage at work, or its name.
+  void paint_one(int body_h) {
+    const RoadmapRow &plan = plans_[0];
+    const std::string big = tessera::format(plugin_->text("background_percent"), roadmap_percent(plan));
+    const int room = height_ - head_;
+    Font face = Font::BODY_LARGE;
+    for (Font f : {Font::VALUE, Font::HEADLINE, Font::TITLE, Font::BODY_LARGE}) {
+      face = f;
+      if (ui::text_width(big, f) <= width_ && ui::line_height(f) + body_h <= room) break;
+    }
+    const int big_h = ui::line_height(face);
+    const int top = head_ + std::max(0, (room - big_h - body_h) / 2);
+    hide(big_, false);
+    ui::set_font(big_, face);
+    ui::set_text(big_, big);
+    ui::set_tone(big_, plan.done == plan.total ? Tone::GOOD : Tone::ACCENT, theme::INK);
+    lv_obj_set_size(big_, width_, big_h);
+    lv_obj_set_pos(big_, 0, top);
+    note(plan.run > 0 ? plan.stage[0] : plan.name, top + big_h, LV_TEXT_ALIGN_CENTER);
+  }
+
+  void note(const char *text, int y, lv_text_align_t align) {
+    hide(note_, false);
+    lv_obj_set_style_text_align(note_, align, 0);
+    lv_obj_set_size(note_, width_, ui::line_height(Font::BODY));
+    lv_obj_set_pos(note_, 0, y);
+    ui::set_color(note_, theme::MUTED);
+    ui::set_text(note_, text);
+  }
+
+  ClaudeSessions *plugin_;
+  tessera::Text name_, wait_;
+  tessera::List<RoadmapRow> plans_;
+  int width_ = 0, height_ = 0, columns_ = 1, rows_ = 1, head_ = 0, gap_ = 0, bar_h_ = 4;
+  bool has_entity_ = false, valid_ = false;
+  lv_obj_t *icon_{}, *title_{}, *big_{}, *note_{};
+  lv_obj_t *row_name_[MAX_ROADMAPS]{}, *row_count_[MAX_ROADMAPS]{}, *row_track_[MAX_ROADMAPS]{}, *row_fill_[MAX_ROADMAPS]{};
+  lv_obj_t *stage_icon_[MAX_STAGE_LINES]{}, *stage_text_[MAX_STAGE_LINES]{};
+};
+
 // ---- The sessions card: every session, a page at a time; a tap on one with a question opens it ----
 
 class SessionsCard : public tessera::Card {
@@ -2734,6 +2987,7 @@ void ClaudeSessions::setup() {
   });
   add_tile("activity", [this]() { return new ActivityTile(this); });
   add_tile("background", [this]() { return new BackgroundTile(this); });
+  add_tile("roadmap", [this]() { return new RoadmapTile(this); });
   add_tile("limits", [this]() { return new LimitsTile(this); });
   add_card("sessions", [this]() { return new SessionsCard(this); });
   add_card("background", [this]() { return new BackgroundCard(this); });

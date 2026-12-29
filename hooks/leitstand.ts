@@ -26,8 +26,11 @@ export type LeitstandReport = {
 /** This session as the app names it to the leitstand: its id, and the session that started it ("" for a main one). */
 export type LeitstandSelf = { id: string; parent: string }
 
-/** What the bridge reads of the leitstand in one go: three values of its state, each as it keeps them. */
-export type LeitstandRead = { board: unknown; self: unknown; agents: unknown }
+/** What the bridge reads of the leitstand in one go: four values of its state, each as it keeps them. */
+export type LeitstandRead = { board: unknown; self: unknown; agents: unknown; roadmap?: unknown }
+
+/** The project's roadmap (its docs/roadmap.json) as the leitstand's card shows it: the count, and the stages ahead. */
+export type LeitstandRoadmap = { title: string; done: number; total: number; running: string[]; next: string[] }
 
 /** An agent of this session as the leitstand's card shows it, so the screens show the same. */
 export type LeitstandAgent = {
@@ -71,6 +74,12 @@ const AGENT_STATES: Record<string, LeitstandAgent['state']> = {
   abgebrochen: 'stopped',
   beendet: 'over',
 }
+
+/** The stages the leitstand's card names (its hooks/fahrplan.ts, `viewOf`), and the bounds of each text. */
+const ROADMAP_RUNNING = 2
+const ROADMAP_NEXT = 3
+const ROADMAP_STAGES = 100
+const STAGE_MAX = 80
 
 const BEFUNDE = new Set(['geprueft', 'haengt', 'archivierbar'])
 
@@ -150,6 +159,26 @@ export function leitstandAgents(raw: unknown): LeitstandAgent[] {
     })
   }
   return agents
+}
+
+/** The roadmap of the leitstand's card; null without a file, with one it could not read, or with no stage in it. */
+export function leitstandRoadmap(raw: unknown): LeitstandRoadmap | null {
+  const plan = bare(raw)
+  if (!isObject(plan) || typeof plan.error === 'string' || !Array.isArray(plan.etappen)) return null
+  const stages: Array<{ title: string; state: string }> = []
+  for (const one of (plan.etappen as unknown[]).slice(0, ROADMAP_STAGES)) {
+    const title = isObject(one) ? text(one.titel, STAGE_MAX) : ''
+    if (isObject(one) && title) stages.push({ title, state: text(one.stand, 16) })
+  }
+  if (stages.length === 0) return null
+  const named = (state: string) => stages.filter(s => s.state === state).map(s => s.title)
+  return {
+    title: text(plan.titel, TITLE_MAX),
+    done: named('fertig').length,
+    total: stages.length,
+    running: named('laeuft').slice(0, ROADMAP_RUNNING),
+    next: named('offen').slice(0, ROADMAP_NEXT),
+  }
 }
 
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0

@@ -16,7 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_UPDATE
-from .registry import BACKGROUND_LIMIT, NAME_LIMIT, Registry
+from .registry import BACKGROUND_LIMIT, NAME_LIMIT, ROADMAP_STAGES, Registry
 from .sound import Announcer
 
 # The names give the entity ids the old mod wrote: sensor.claude_limit_5h, sensor.claude_limit_week, sensor.claude_5h_reset.
@@ -123,6 +123,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ResetSensor(registry),
         OtherLimitsSensor(registry),
         BackgroundSensor(registry),
+        RoadmapSensor(registry),
     ]
     _drop_stale_states(hass, sensors)
     add(sensors)
@@ -333,4 +334,37 @@ class BackgroundSensor(ClaudeSensor):
             "bg_calls": [row["calls"] for row in rows],
             "bg_names": [row["name"] for row in rows],
             "bg_pct": [row["pct"] for row in rows],
+        }
+
+
+class RoadmapSensor(ClaudeSensor):
+    """How many projects at hand have a roadmap (docs/roadmap.json, read by the owl-leitstand mod), and in its
+    attributes how far each is and which stages lie ahead: parallel lists, bounded for the screen."""
+
+    _attr_icon = "mdi:map-marker-path"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _STAGES = tuple(f"rm_s{i + 1}" for i in range(ROADMAP_STAGES))
+    # The screen reads the lists live; the names of a project's stages have no place in the recorder.
+    _unrecorded_attributes = frozenset({"rm_names", "rm_done", "rm_total", "rm_run", *_STAGES})
+
+    def __init__(self, registry: Registry) -> None:
+        super().__init__(registry, "claude_roadmap", "Claude Roadmap")
+
+    @property
+    def native_value(self) -> int:
+        return len(self.registry.roadmaps(time.monotonic()))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        rows = self.registry.roadmaps(time.monotonic())
+        return {
+            "rm_names": [row["name"] for row in rows],
+            "rm_done": [row["done"] for row in rows],
+            "rm_total": [row["total"] for row in rows],
+            # How many of the stages below are at work; the rest come next.
+            "rm_run": [row["running"] for row in rows],
+            **{
+                key: [row["stages"][i] if i < len(row["stages"]) else "" for row in rows]
+                for i, key in enumerate(self._STAGES)
+            },
         }

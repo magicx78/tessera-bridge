@@ -8,11 +8,13 @@ import {
   LINGER_MS,
   leitstandAgents,
   leitstandReport,
+  leitstandRoadmap,
   leitstandSelf,
   MAX_AGENTS,
   MAX_ENDED,
   type LeitstandAgent,
   type LeitstandReport,
+  type LeitstandRoadmap,
   type LeitstandSelf,
 } from './leitstand'
 import { type DisplayAnswer, type ReportedQuestion, toReported } from './questions'
@@ -116,6 +118,8 @@ export class SessionBridge {
   own: LeitstandSelf | null = null
   /** The leitstand's agent cards of this session; empty without the option or the mod. */
   agents: LeitstandAgent[] = []
+  /** The project's roadmap as the leitstand's card shows it; null without one. */
+  roadmap: LeitstandRoadmap | null = null
   private ring: Ring | null = null
   /** The questions of this session the display may answer, by tool_use_id. */
   readonly questions = new Map<string, ReportedQuestion>()
@@ -203,6 +207,7 @@ export class SessionBridge {
       ...(this.own?.parent ? { sub: true } : {}),
       // Only with the option and a board: without them the report is the one it always was.
       ...(this.leitstand ? { leitstand: this.leitstand } : {}),
+      ...(this.roadmap ? { roadmap: this.roadmap } : {}),
     }
   }
 
@@ -280,8 +285,10 @@ export class SessionBridge {
     try {
       const read = await host.leitstand()
       const [own, agents] = [leitstandSelf(read.self), leitstandAgents(read.agents)]
-      // An agent's step or end is worth a report at once, as this mod's own tasks are.
-      if (JSON.stringify([own, agents]) !== JSON.stringify([this.own, this.agents])) this.touch()
+      const roadmap = leitstandRoadmap(read.roadmap)
+      // An agent's step or end is worth a report at once, as this mod's own tasks are; so is a stage of the roadmap.
+      if (JSON.stringify([own, agents, roadmap]) !== JSON.stringify([this.own, this.agents, this.roadmap])) this.touch()
+      this.roadmap = roadmap
       this.own = own
       this.agents = agents
       this.leitstand = leitstandReport(read.board, own)
@@ -291,6 +298,7 @@ export class SessionBridge {
       this.leitstand = null
       this.own = null
       this.agents = []
+      this.roadmap = null
     } finally {
       this.leitstandReading = false
     }

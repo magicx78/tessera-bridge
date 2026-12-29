@@ -4,8 +4,8 @@
 
 **Alle laufenden Claude-Code-Sessions auf den Tessera-Touchscreens in Home Assistant – und Claudes Fragen direkt am Screen beantworten.**
 
-![Mod](https://img.shields.io/badge/Mod-0.3.1-7c3aed)
-![Integration](https://img.shields.io/badge/Integration-0.3.1-41bdf5)
+![Mod](https://img.shields.io/badge/Mod-0.4.0-7c3aed)
+![Integration](https://img.shields.io/badge/Integration-0.4.0-41bdf5)
 ![Tessera--Plugin](https://img.shields.io/badge/Tessera--Plugin-0.1.16-f59e0b)
 ![HACS](https://img.shields.io/badge/HACS-Custom-41bdf5)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-green)
@@ -63,6 +63,7 @@ Mehrere Sessions dürfen gleichzeitig fragen, auch von verschiedenen Rechnern. G
 | **Claude aktiv** | 1×1 bis 2×3, ganze Seite | Ob Claude arbeitet, seit wann und in wie vielen Sessions. Wartet eine Frage, ist die Kachel rot; ein Tipp öffnet die Frage. Option „Animation“: Mosaik bauen, Mosaik-Fresser, Claude-Funke oder keine. Auf einer breiten Kachel nimmt die Animation die rechte Hälfte. Als ganze Seite (ab Plugin 0.1.16, braucht Tessera 0.4.98) größere Schrift, alle Sessions mit Kontext und die Limits in der letzten Zeile. Option „Instrument-Look“: dunkler Grund in hellem und dunklem Look. |
 | **Claude-Limits** | 1×1 bis 3×2 | 5-Stunden- und Wochenlimit als Balken, mit Tempo-Marke (wo ein gleichmäßiger Verbrauch stünde) und Reset. Meldet Claude Code ein Modellfenster (z. B. Fable), kommt es als eigener Balken dazu. Option „Fenster“: beide, 5 Stunden oder Woche. Ein einzelnes Fenster sieht aus wie eine native Meter-Kachel, mit Reset-Countdown oben rechts. So ersetzen zwei 1×1-Kacheln die beiden nativen Kacheln samt „Reset in“. |
 | **Claude im Hintergrund** | 1×1 bis 3×3, ganze Seite | Was im Hintergrund läuft (Shell, Agent, Monitor, Workflow), das Neueste zuerst, jeweils mit Startzeit und ab zwei Spalten mit Laufzeit. Meldet eine Aufgabe ihren Fortschritt, stehen dort Prozent und ein Balken, sonst kein Balken. Ein Agent steht mit Name und Aufgabe da. Andere Aufgaben werden ab 1 Stunde gelb, ab 4 Stunden rot. Ein Tipp öffnet die Karte „Claude im Hintergrund“ mit „2 von 5 Schritten · 40 % · Notiz“ oder „kein Fortschritt gemeldet“. Auf 1×1 nur die Anzahl und „seit“ der ältesten Aufgabe. Als ganze Seite je Aufgabe eine zweite Zeile mit Session und Fortschritt. Option „Instrument-Look“ wie bei „Claude aktiv“. |
+| **Claude-Fahrplan** | `sensor.claude_roadmap` |
 
 Dazu kommen:
 
@@ -116,7 +117,7 @@ Danach die Optionen setzen, unter `/plugin` → Installed → tessera-bridge:
 | `sessionName` | Name für die Sessions dieser Installation. Bleibt er leer, wird der Projektordner genommen. | leer |
 | `permissionHints` | `on`: wartende Freigaben werden am Screen als Hinweis gezeigt | `on` |
 | `hintDelay` | So viele Sekunden muss eine Freigabe-Anfrage am PC offen sein, bevor der Hinweis kommt. | `8` |
-| `leitstand` | `on`: du hast auch den Mod **owl-leitstand**. Sein Stand (wer welche Session gestartet hat, die Befunde des Hausmeisters, die Agenten) geht mit nach Home Assistant und auf die Sessions-Karte. `off`: davon wird nichts gelesen oder gesendet. | `off` |
+| `leitstand` | `on`: du hast auch den Mod **owl-leitstand**. Sein Stand (wer welche Session gestartet hat, die Befunde des Hausmeisters, die Agenten, der Fahrplan) geht mit nach Home Assistant und auf die Sessions-Karte. `off`: davon wird nichts gelesen oder gesendet. | `off` |
 
 In offenen Sessions danach `/reload-plugins` ausführen oder neue Sessions starten. Hintergrund-Aufgaben melden nur Sessions, die mit Mod 0.2.2 oder neuer gestartet wurden. Den Fortschritt eines Agents melden nur Sessions ab Mod 0.2.4; er kommt aus den Schritt-Werkzeugen `mcp__clawd-hq__step` und `mcp__savvy-progress__step`, die der Agent in seiner Schleife aufruft. Ab Mod 0.2.5 liest der Mod sie aus der Antwort des Modells, denn mit Mod 0.2.4 kamen sie in einer echten Session nie an. Er zählt außerdem die übrigen Werkzeug-Aufrufe eines Agents (`bg_calls` ab Integration 0.2.6), auch wenn der Agent keine Schritte meldet. Ab Mod 0.2.9 bewegt ein Schritt den Balken erst, wenn das Schritt-Werkzeug ihn angenommen hat; einen abgelehnten Schritt (etwa eine Notiz über 80 Zeichen) zeigt der Balken nicht mehr. Ab Mod 0.2.10 ändert sich für die Anzeige nichts: nur die Typsicherheit des Codes und ein stabiler Test. Ab Mod 0.2.11 gibt es die Option `leitstand` (siehe „Mit owl-leitstand“). Ab Mod 0.3.1 geht eine Änderung, die kommt, während ein Bericht unterwegs ist, beim nächsten Takt hinaus statt erst mit dem Herzschlag, und ein langsames Home Assistant bekommt keinen Stapel Berichte mehr. Ein Schritt über den Plan hinaus, den Clawd HQ annimmt, füllt den Balken ganz, und lange Titel werden nie mitten in einem Emoji gekürzt. Ein Agent, der auf seine eigene Hintergrund-Arbeit wartet, bleibt samt seinen Shells in der Liste, auch wenn der nächste Stop der Haupt-Session oder die Agent-Liste ihn nicht mehr nennt.
 
@@ -152,6 +153,7 @@ Mehr steht in [`tessera-plugin/claude_sessions/README.de.md`](tessera-plugin/cla
 | `sensor.claude_5h_reset` | Zeit bis zum Reset des 5-Stunden-Fensters, z. B. „1h 09m“ |
 | `sensor.claude_limits` | weitere Limit-Arten, falls das Konto welche meldet |
 | `sensor.claude_background` | Anzahl der Hintergrund-Aufgaben. Die Attribute `bg_titles`, `bg_kinds`, `bg_sess`, `bg_at`, `bg_hm`, `bg_done` (-1: unbekannt) und `bg_total` (0: unbekannt) enthalten die Einzelheiten, das Neueste zuerst. |
+| `sensor.claude_roadmap` | Anzahl der Projekte mit Fahrplan, höchstens 6 (ab Integration 0.4.0, nur mit dem Mod owl-leitstand). Die Attribute `rm_names`, `rm_done`, `rm_total`, `rm_run` (wie viele der Etappen gerade laufen) und `rm_s1` bis `rm_s5` (die nächsten Etappen, laufende zuerst) enthalten die Einzelheiten. |
 
 ### Dienste und Events
 
@@ -191,6 +193,10 @@ Ab Mod 0.3.0, Integration 0.3.0 und owl-leitstand 0.7.0 kommt dazu:
 - **Nur ein Gerät klingelt.** Kann Tessera eine Frage oder Freigabe ansagen, bleibt der PC still. Er klingelt nur, wenn kein Lautsprecher eingestellt oder erreichbar ist, die Ansage auf „nichts“ steht, Home Assistant nicht antwortet oder die Ansage ausbleibt. Das gilt auch mit `leitstand` auf `off`.
 - **Nur Hauptsitzungen klingeln.** Eine Unter-Sitzung zeigt ihre Frage auf den Screens, angesagt wird sie nicht. Dafür muss `leitstand` auf `on` stehen, sonst kennt die Integration die Unter-Sitzungen nicht.
 - **Agenten wie am PC.** Die Karte „Claude im Hintergrund“ zeigt die Agenten der Leitstand-Karten mit denselben Angaben; beendete bleiben bis zu 30 Minuten stehen (Plugin 0.1.15).
+
+Ab Mod 0.4.0, Integration 0.4.0 und owl-leitstand 0.8.0 kommt dazu:
+
+- **Der Fahrplan.** Hat ein Projekt eine Datei `docs/roadmap.json`, zeigt die Kachel „Claude-Fahrplan“ (Plugin 0.1.17) denselben Stand wie die Karte am PC: wie viele Etappen fertig sind, welche läuft und welche folgen. Ein Projekt steht dort, solange eine seiner Sessions meldet. Der Name des Fahrplans und bis zu fünf Etappen gehen dafür an Home Assistant.
 
 Die eigene Sitzung nennt dem Leitstand inzwischen die App selbst. Wo das noch fehlt, ordnet die Integration (ab 0.2.9) jeder Session ihre Zeile selbst zu. Eine Zeile über die eigene Sitzung kennt ein Leitstand nicht, die App nennt die eigene Sitzung nie. Darum steht die eigene Zeile einer Session in den Listen der anderen Sessions desselben Rechners: Es ist die eine Zeile in ihrem Ordner, die die anderen nennen und ihre eigene Liste nicht. Hat die Session selbst Unter-Sitzungen gestartet, nennen diese sie als Haupt-Sitzung, das gilt dann zuerst. Gezählt werden dabei nur Listen von Sessions, die gerade melden, und nur, wenn alle mindestens so frischen Listen die Zeile nennen: Eine ältere Liste kann noch eine Sitzung nennen, die inzwischen archiviert ist. Ist es nicht eindeutig (zwei Sessions im selben Ordner, die keine andere Liste trennt, oder zwei Sessions, die dieselbe Zeile für sich halten), zeigt die Karte für diese Session nichts statt etwas Falsches.
 

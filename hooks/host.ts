@@ -36,7 +36,7 @@ export type Host = {
   usage: () => Promise<SessionUsage>
   /** `$.agent.list`. */
   agents: () => Promise<AgentInfo[]>
-  /** `$.state.get` of the owl-leitstand mod's board, own session and agents, as it keeps them. Bound only with the option. */
+  /** `$.state.get` of the owl-leitstand mod's board, own session, agents and roadmap, as it keeps them. Bound only with the option. */
   leitstand?: () => Promise<LeitstandRead>
   /** Keeps `ring` in this mod's state, where owl-leitstand reads whether the PC has to ring itself. */
   ring?: (ring: Ring) => Promise<void>

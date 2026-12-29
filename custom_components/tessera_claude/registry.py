@@ -62,6 +62,13 @@ RESET_LIMIT = 40
 LEITSTAND_ROWS = 40
 BEFUND_CODES = {"geprueft": "ok", "haengt": "stuck", "archivierbar": "done"}
 
+# The roadmaps of the projects (docs/roadmap.json, as the owl-leitstand's card shows it): how many the sensor's lists
+# carry, how many stages ahead each names (those at work first), and the longest stage.
+ROADMAP_LIMIT = 6
+ROADMAP_RUNNING = 2
+ROADMAP_STAGES = 5
+STAGE_LIMIT = 36
+
 STATE_ORDER = {"asking": 0, "permission": 1, "working": 2, "idle": 3, "lost": 4, "ended": 5}
 # The states in which a session does something or waits for the person: what the activity tile counts.
 ACTIVE_STATES = ("working", "asking", "permission")
@@ -96,6 +103,8 @@ class Session:
     ended_agents: list[dict[str, Any]] | None = None
     # Another session started it (its bridge says so, from the owl-leitstand): it is shown, but nobody rings for it.
     sub: bool = False
+    # The roadmap of its project (`_roadmap_of`); None when its bridge sends none.
+    roadmap: dict[str, Any] | None = None
     # The owl-leitstand's board as this session read it last (`_board_of`); None when its bridge sends none.
     board: dict[str, Any] | None = None
     # The row of the boards found to be this session's own, kept while it still fits (`_own_row`).
@@ -242,6 +251,30 @@ def _board_of(raw: Any) -> dict[str, Any] | None:
         "parent": _text(raw.get("parent"), 64) if known else "",
         "fetched": fetched,
         "rows": rows,
+    }
+
+
+def _roadmap_of(raw: Any) -> dict[str, Any] | None:
+    """The `roadmap` block of a report: the title, `done` of `total` stages, and the stages ahead, the `running` first of
+    them at work. None when the report has none or its count makes no sense."""
+    if not isinstance(raw, dict):
+        return None
+    done, total = _progress(raw)
+    if done is None or total is None:
+        return None
+
+    def stages(key: str) -> list[str]:
+        items = raw.get(key)
+        texts = [_text(item, STAGE_LIMIT) for item in (items[:ROADMAP_STAGES] if isinstance(items, list) else [])]
+        return [text for text in texts if text]
+
+    running = stages("running")[:ROADMAP_RUNNING]
+    return {
+        "title": _text(raw.get("title"), NAME_LIMIT),
+        "done": done,
+        "total": total,
+        "running": len(running),
+        "stages": (running + stages("next"))[:ROADMAP_STAGES],
     }
 
 
@@ -423,6 +456,7 @@ class Registry:
             session.announced_hint = ""
         self._take_tasks(session, body.get("tasks"), now)
         session.ended_agents = _ended_of(body.get("ended"), now)
+        session.roadmap = _roadmap_of(body.get("roadmap"))
         session.board = _board_of(body.get("leitstand"))
         self._sync_questions(session, body, now)
         self._changed()
@@ -833,6 +867,24 @@ class Registry:
             if now - agent["ended"] < ENDED_KEEP
         ]
         return sorted(rows, key=lambda a: -a["ended"])[:ENDED_LIMIT]
+
+    def roadmaps(self, now: float) -> list[dict[str, Any]]:
+        """The roadmaps of the projects whose sessions report, each project once: those at work first, the one at work
+        the longest leading, then the one that rested last. Two sessions of one project (a worktree beside it) may read
+        files that differ: the one further along stands, so the row does not jump between them."""
+        best: dict[tuple[str, str], dict[str, Any]] = {}
+        order: dict[tuple[str, str], tuple[int, float]] = {}
+        for session in self.sessions.values():
+            if session.roadmap is None or session.shown_state(now) in ("lost", "ended"):
+                continue
+            name = session.roadmap["title"] or _text(session.name, NAME_LIMIT)
+            key = (session.instance, name.casefold())
+            row = {**session.roadmap, "name": name}
+            if key not in best or (row["done"], row["total"]) > (best[key]["done"], best[key]["total"]):
+                best[key] = row
+            place = (0, session.active_since) if session.active_since else (1, -session.last_active)
+            order[key] = min(order.get(key, place), place)
+        return [best[key] for key in sorted(best, key=lambda key: (order[key], key))][:ROADMAP_LIMIT]
 
     def live_sessions(self, now: float) -> list[Session]:
         return [s for s in self.sessions.values() if s.shown_state(now) not in ("ended",)]
