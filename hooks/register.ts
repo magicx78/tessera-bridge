@@ -1,8 +1,9 @@
+import { atom, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import { backgroundStart, endedTasks, notificationText, PROGRESS_TOOLS, progressReport, runningTasks, stepCalls, stoppedTask, toolAnswers } from './background'
 import { readConfig } from './ha'
-import type { Host } from './host'
+import type { Host, Ring } from './host'
 import { nonce, toToolAnswers, type ToolAnswers } from './questions'
 import { Bridge, type SessionBridge } from './session'
 
@@ -12,6 +13,9 @@ import { Bridge, type SessionBridge } from './session'
  * before it was never announced.
  */
 export const BYPASS_QUESTION_GRACE_MS = 10_000
+
+/** Read by owl-leitstand, which rings on the PC only when this says Tessera cannot. */
+const ring = atom({ plugin: 'tessera-bridge', key: 'ring' } as never, null as Ring | null)
 
 /**
  * tessera-bridge: this Claude session on the Tessera screens, through the tessera_claude integration in Home
@@ -67,9 +71,21 @@ export const register: Register = (on, options) => {
         model: () => $.session.model(),
         usage: () => $.session.usage(),
         agents: () => $.agent.list(),
+        ring: async value => {
+          await update($, ring, () => value)
+        },
         // Another mod's value, read only: the reference is untyped, as this mod does not depend on owl-leitstand.
         ...(cfg.leitstand
-          ? { leitstand: async () => ((await $.state.get({ plugin: 'owl-leitstand', key: 'board' } as never)) as { value?: unknown }).value }
+          ? {
+              leitstand: async () => {
+                const [board, self, agents] = (await Promise.all([
+                  $.state.get({ plugin: 'owl-leitstand', key: 'board' } as never),
+                  $.state.get({ plugin: 'owl-leitstand', key: 'self' } as never),
+                  $.state.get({ plugin: 'owl-leitstand', key: 'agents' } as never),
+                ])) as Array<{ value?: unknown }>
+                return { board: board?.value, self: self?.value, agents: agents?.value }
+              },
+            }
           : {}),
       }
       const session = await bridge.session(host)

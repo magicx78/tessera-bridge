@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 
 import pytest
@@ -512,3 +513,60 @@ async def test_emptying_the_list_in_the_options_form_sticks(hass):
     done = await hass.config_entries.options.async_configure(form["flow_id"], {})
     assert done["type"] == "create_entry"
     assert entry.options["allowed_users"] == []
+
+
+async def test_a_report_says_whether_the_house_rings(hass, hass_client):
+    """`rings` and `announced` let the PC stay silent exactly when the question is heard here."""
+    calls = async_mock_service(hass, "chime_tts", "say")
+    entry = await setup_entry(hass, {"player": "media_player.kitchen", "notify": "speech"})
+    client = await hass_client()
+
+    # The player is not there (yet): the PC has to ring.
+    reply = await (await post_report(client)).json()
+    assert reply["rings"] == {"question": False, "hint": False} and reply["announced"] is False
+
+    hass.states.async_set("media_player.kitchen", "idle")
+    reply = await (await post_report(client, seq=2, state="asking", questions=[question("t1")])).json()
+    await hass.async_block_till_done()
+    assert reply["rings"] == {"question": True, "hint": True} and reply["announced"] is True
+    assert "raised" not in reply and len(calls) == 1
+    reply = await (await post_report(client, seq=3, state="asking", questions=[question("t1")])).json()
+    assert reply["announced"] is False
+
+    # A sub-session: its event is on the bus, nothing is heard.
+    events = async_capture_events(hass, "tessera_claude_question")
+    reply = await (await post_report(client, session="b", state="asking", sub=True, questions=[question("t2")])).json()
+    await hass.async_block_till_done()
+    assert reply["announced"] is False and len(calls) == 1
+    assert events[0].data["sub"] is True
+
+    # "Nothing" chosen, or a player that is away: the PC rings.
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "notify": "none"})
+    await hass.async_block_till_done()
+    assert (await (await post_report(client, seq=4)).json())["rings"]["question"] is False
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "notify": "tone", "hints": False})
+    await hass.async_block_till_done()
+    assert (await (await post_report(client, seq=5)).json())["rings"] == {"question": True, "hint": False}
+    hass.states.async_set("media_player.kitchen", "unavailable")
+    assert (await (await post_report(client, seq=6)).json())["rings"]["question"] is False
+
+
+async def test_the_background_answer_carries_agents_and_stays_small(hass, hass_client):
+    await setup_entry(hass)
+    client = await hass_client()
+    tasks = [{"id": "a1", "kind": "agent", "name": "Prüfer", "title": "Tests", "age": 5, "done": 2, "total": 5, "percent": 40}]
+    await post_report(client, tasks=tasks, ended=[{"id": "e", "name": "Sucher", "title": "Fehler", "state": "done", "ago": 5, "took": 90}])
+    await hass.async_block_till_done()
+    attributes = hass.states.get("sensor.claude_background").attributes
+    assert attributes["bg_names"] == ["Prüfer"] and attributes["bg_pct"] == [40]
+    # An ended agent does not run: it is in the card's answer only.
+    assert hass.states.get("sensor.claude_background").state == "1"
+    rows = (await hass.services.async_call(DOMAIN, "get_background", {}, blocking=True, return_response=True))["tasks"]
+    assert (rows[0]["name"], rows[0]["pct"]) == ("Prüfer", 40) and "state" not in rows[0]
+    assert (rows[1]["name"], rows[1]["state"], rows[1]["took"]) == ("Sucher", "done", 90)
+
+    many = [{"id": f"a{i}", "kind": "agent", "name": "Ü" * 24, "title": "Ü" * 48, "age": i, "note": "Ü" * 40, "percent": 5} for i in range(12)]
+    await post_report(client, seq=2, name="Ü" * 24, tasks=many)
+    answer = await hass.services.async_call(DOMAIN, "get_background", {}, blocking=True, return_response=True)
+    assert 5 <= len(answer["tasks"]) <= 10
+    assert len(json.dumps(answer, ensure_ascii=False).encode()) <= 2900

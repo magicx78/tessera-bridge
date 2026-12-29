@@ -14,7 +14,43 @@ export type LeitstandRow = { id: string; title: string; cwd: string; parent: str
  * `fetched` is when the leitstand read its list (this computer's milliseconds): a board read earlier than another may
  * still list a session archived in between, so the integration trusts the newer.
  */
-export type LeitstandReport = { self: string; fetched: number; rows: LeitstandRow[] }
+export type LeitstandReport = {
+  self: string
+  fetched: number
+  rows: LeitstandRow[]
+  /** Set when the app itself named this session (`leitstandSelf`): then `self` is sure, and this is who started it. */
+  known?: true
+  parent?: string
+}
+
+/** This session as the app names it to the leitstand: its id, and the session that started it ("" for a main one). */
+export type LeitstandSelf = { id: string; parent: string }
+
+/** What the bridge reads of the leitstand in one go: three values of its state, each as it keeps them. */
+export type LeitstandRead = { board: unknown; self: unknown; agents: unknown }
+
+/** An agent of this session as the leitstand's card shows it, so the screens show the same. */
+export type LeitstandAgent = {
+  id: string
+  name: string
+  title: string
+  /** `work` while it runs, else how it ended. */
+  state: 'work' | AgentEnd
+  startedAt: number
+  endedAt: number
+  /** How long it took in milliseconds; null when its end was not heard. */
+  took: number | null
+  percent: number | null
+  done: number | null
+  total: number | null
+  note: string
+}
+export type AgentEnd = 'done' | 'failed' | 'stopped' | 'over'
+
+/** What the leitstand's pane shows (its hooks/agents.ts, `visibleAgents`): so many at work, and so many ended lately. */
+export const MAX_AGENTS = 8
+export const MAX_ENDED = 3
+export const LINGER_MS = 30 * 60_000
 
 /** The most rows a report carries, and the bounds of each text: the integration keeps no more. */
 export const LEITSTAND_ROWS = 40
@@ -25,6 +61,16 @@ const TITLE_MAX = 48
  * the two still match. Cut here, a long folder would end otherwise than the session's.
  */
 const CWD_MAX = 1024
+const NAME_MAX = 48
+const NOTE_MAX = 80
+const STEPS_MAX = 10_000
+const AGENT_STATES: Record<string, LeitstandAgent['state']> = {
+  arbeitet: 'work',
+  fertig: 'done',
+  fehler: 'failed',
+  abgebrochen: 'stopped',
+  beendet: 'over',
+}
 
 const BEFUNDE = new Set(['geprueft', 'haengt', 'archivierbar'])
 
@@ -37,8 +83,8 @@ const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.sli
  * The report of a board as owl-leitstand keeps it (`{ shape, value }`, or the value bare); null when there is none, or
  * it read no list (an error, or not yet read): an empty board would tell the integration nothing true.
  */
-export function leitstandReport(raw: unknown): LeitstandReport | null {
-  const board = isObject(raw) && isObject(raw.value) ? raw.value : raw
+export function leitstandReport(raw: unknown, own: LeitstandSelf | null = null): LeitstandReport | null {
+  const board = bare(raw)
   if (!isObject(board) || !Array.isArray(board.rows)) return null
   if (board.error !== null && board.error !== undefined) return null
   if (typeof board.fetchedAt !== 'number' || board.fetchedAt <= 0) return null
@@ -59,8 +105,55 @@ export function leitstandReport(raw: unknown): LeitstandReport | null {
       befund: BEFUNDE.has(status) ? status : '',
     })
   }
-  return { self: selfOf(board, rows), fetched: board.fetchedAt, rows }
+  const fetched = board.fetchedAt
+  return own ? { self: own.id, known: true, parent: own.parent, fetched, rows } : { self: selfOf(board, rows), fetched, rows }
 }
+
+/** A value of the leitstand's state without its shape (`{ shape, value }`). */
+const bare = (raw: unknown): unknown => (isObject(raw) && 'value' in raw && 'shape' in raw ? raw.value : raw)
+
+/** Who the app says this session is; null while the leitstand has not heard it (or keeps none, an older one). */
+export function leitstandSelf(raw: unknown): LeitstandSelf | null {
+  const self = bare(raw)
+  const id = isObject(self) ? text(self.id, ID_MAX) : ''
+  return isObject(self) && id ? { id, parent: text(self.parent, ID_MAX) } : null
+}
+
+/**
+ * The agents of the leitstand's cards, oldest first; none for a value that is no list. A percent of 0 to 100, and
+ * steps only when both numbers make sense; whatever the leitstand does not know stays null.
+ */
+export function leitstandAgents(raw: unknown): LeitstandAgent[] {
+  const list = bare(raw)
+  if (!Array.isArray(list)) return []
+  const agents: LeitstandAgent[] = []
+  for (const one of list as unknown[]) {
+    if (!isObject(one)) continue
+    const id = text(one.id, ID_MAX)
+    const state = AGENT_STATES[text(one.state, 16)]
+    if (!id || !state || !isTime(one.startedAt)) continue
+    const endedAt = isTime(one.endedAt) ? one.endedAt : 0
+    const steps = isCount(one.done) && isCount(one.total) && one.total >= 1 && one.done <= one.total
+    const percent = typeof one.percent === 'number' && Number.isFinite(one.percent) ? Math.round(one.percent) : null
+    agents.push({
+      id,
+      name: text(one.name, NAME_MAX),
+      title: text(one.task, 80),
+      state,
+      startedAt: one.startedAt,
+      endedAt,
+      took: state !== 'work' && one.isTimed === true && endedAt >= one.startedAt ? endedAt - one.startedAt : null,
+      percent: percent === null ? null : Math.max(0, Math.min(100, percent)),
+      done: steps ? (one.done as number) : null,
+      total: steps ? (one.total as number) : null,
+      note: text(one.doing, NOTE_MAX),
+    })
+  }
+  return agents
+}
+
+const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= STEPS_MAX
 
 /** The parent all of this session's own children name, when they name one and the same. */
 function selfOf(board: Loose, rows: readonly LeitstandRow[]): string {

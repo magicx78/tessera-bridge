@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 
 from .const import (
@@ -46,14 +47,29 @@ class Announcer:
         self.notify = notify_of(options)
         self.hints = options.get(CONF_HINTS, True)
 
+    def rings(self) -> dict[str, bool]:
+        """Whether a question and a hint are heard at all: a player that is there, an announce mode that makes a sound,
+        and Chime TTS to play it. The PC rings itself where this says no."""
+        player = self.hass.states.get(self.player) if self.player else None
+        heard = (
+            player is not None
+            and player.state != STATE_UNAVAILABLE
+            and self.notify != NOTIFY_NONE
+            and self.hass.services.has_service("chime_tts", "say")
+        )
+        return {"question": heard, "hint": heard and bool(self.hints)}
+
     async def handle(self, event: dict) -> None:
         kind = event.get("kind")
+        # A session another one started raises its events, for automations, but is never announced.
+        quiet = event.get("sub") is True
         if kind == "question":
             self.hass.bus.async_fire(EVENT_QUESTION, event)
-            await self.say(f"{event.get('session', '')}: {event.get('text', '')}")
+            if not quiet:
+                await self.say(f"{event.get('session', '')}: {event.get('text', '')}")
         elif kind == "hint":
             self.hass.bus.async_fire(EVENT_HINT, event)
-            if self.hints:
+            if self.hints and not quiet:
                 await self.say(self.hint_text(event.get("session", "")))
 
     def hint_text(self, session: str) -> str:

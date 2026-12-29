@@ -3,8 +3,18 @@ import type { AgentInfo, SessionRateLimit } from 'claude-code'
 import { AGENT_OVER, type BackgroundKind, type BackgroundStart, CALLS_MAX, MAX_TASKS, type Progress, TASK_MAX_AGE_MS } from './background'
 import { baseName, describeCall } from './describe'
 import { apiCall, quietly, type HaConfig, type Json } from './ha'
-import type { Host } from './host'
-import { leitstandReport, type LeitstandReport } from './leitstand'
+import type { Host, Ring } from './host'
+import {
+  LINGER_MS,
+  leitstandAgents,
+  leitstandReport,
+  leitstandSelf,
+  MAX_AGENTS,
+  MAX_ENDED,
+  type LeitstandAgent,
+  type LeitstandReport,
+  type LeitstandSelf,
+} from './leitstand'
 import { type DisplayAnswer, type ReportedQuestion, toReported } from './questions'
 
 /** How a session is doing, as the integration and the display show it. */
@@ -38,6 +48,8 @@ export type ClaimReply = {
 /** Every 15 s a session says it is still there; every 1.5 s while one of its questions is open. */
 export const HEARTBEAT_MS = 15_000
 export const POLL_MS = 1_500
+/** How often an unchanged `ring` is written again, so its reader sees Home Assistant still answers. */
+const RING_EVERY_MS = 10_000
 
 /**
  * A tool call whose permission ask is open: what it is about, the input as a key (a PermissionRequest names the call
@@ -100,6 +112,11 @@ export class SessionBridge {
   limitsAt = 0
   /** The owl-leitstand's board as read before the last report; null without the option, the mod or a list it read. */
   leitstand: LeitstandReport | null = null
+  /** This session as the app names it to the leitstand; null while unknown. */
+  own: LeitstandSelf | null = null
+  /** The leitstand's agent cards of this session; empty without the option or the mod. */
+  agents: LeitstandAgent[] = []
+  private ring: Ring | null = null
   /** The questions of this session the display may answer, by tool_use_id. */
   readonly questions = new Map<string, ReportedQuestion>()
   /** Tool calls whose permission ask is still open, by tool_use_id. */
@@ -166,7 +183,8 @@ export class SessionBridge {
       questions: Array.from(this.questions.values()),
       // Each background task's age in seconds, not its start: the clocks of this PC and Home Assistant differ.
       tasks: Array.from(this.tasks.entries())
-        .filter(([, t]) => now - t.startedAt < TASK_MAX_AGE_MS)
+        // An agent the leitstand has a card of is told by that card, below or under `ended`.
+        .filter(([id, t]) => now - t.startedAt < TASK_MAX_AGE_MS && !this.agents.some(a => a.id === id))
         .map(([id, t]) => ({
           id,
           kind: t.kind,
@@ -175,10 +193,77 @@ export class SessionBridge {
           // Only what the task itself reported: without a total there is no bar to draw.
           ...(t.total === undefined ? {} : { done: t.done ?? 0, total: t.total, note: t.note ?? '' }),
           ...(t.calls === undefined ? {} : { calls: t.calls }),
-        })),
+        }) as Json)
+        .concat(this.workingAgents(now)),
+      ...this.endedAgents(now),
+      // A session another one started: shown like any other, but nobody rings for it.
+      ...(this.own?.parent ? { sub: true } : {}),
       // Only with the option and a board: without them the report is the one it always was.
       ...(this.leitstand ? { leitstand: this.leitstand } : {}),
     }
+  }
+
+  /** The leitstand's agents at work, as tasks: what its cards say, and the tool calls this mod counted. */
+  private workingAgents(now: number): Json[] {
+    return this.agents
+      .filter(a => a.state === 'work')
+      .slice(0, MAX_AGENTS)
+      .map(a => {
+        const calls = this.tasks.get(a.id)?.calls
+        return {
+          id: a.id,
+          kind: 'agent',
+          name: a.name,
+          title: a.title || a.name,
+          age: Math.max(0, Math.round((now - a.startedAt) / 1000)),
+          ...(a.total === null ? {} : { done: a.done, total: a.total }),
+          ...(a.percent === null ? {} : { percent: a.percent }),
+          ...(a.note ? { note: a.note } : {}),
+          ...(calls === undefined ? {} : { calls }),
+        }
+      })
+  }
+
+  /**
+   * The agents that ended lately, newest first, as the leitstand's cards keep them. A key of its own: an integration
+   * that does not know it would take them for running ones.
+   */
+  private endedAgents(now: number): Json {
+    const ended = this.agents
+      .filter(a => a.state !== 'work' && now - a.endedAt < LINGER_MS)
+      .sort((a, b) => b.endedAt - a.endedAt)
+      .slice(0, MAX_ENDED)
+      .map(a => ({
+        id: a.id,
+        name: a.name,
+        title: a.title || a.name,
+        state: a.state,
+        ago: Math.max(0, Math.round((now - a.endedAt) / 1000)),
+        ...(a.took === null ? {} : { took: Math.round(a.took / 1000) }),
+      }))
+    return ended.length ? { ended } : {}
+  }
+
+  /** Keeps what Home Assistant just said of its announcements; after a failed report, that it announces nothing. */
+  private async keepRing(host: Host, reply: Json | undefined) {
+    if (!host.ring) return
+    const now = await host.now()
+    const rings = (reply?.rings ?? {}) as { question?: unknown; hint?: unknown }
+    const announced = reply?.announced === true
+    const next: Ring = {
+      question: rings.question === true,
+      hint: rings.hint === true && this.cfg.permissionHints,
+      at: reply === undefined ? (this.ring?.at ?? 0) : now,
+      announcedAt: announced ? now : (this.ring?.announcedAt ?? 0),
+      hintDelayMs: this.cfg.hintDelayMs,
+    }
+    const old = this.ring
+    if (old && !announced && old.question === next.question && old.hint === next.hint && next.at - old.at < RING_EVERY_MS) return
+    this.ring = next
+    // Not waited for: a write that hangs holds up no report and no answer.
+    host.ring(next).catch((err: unknown) => {
+      host.log(`tessera-bridge: ring: ${err instanceof Error ? err.message : String(err)}`)
+    })
   }
 
   /**
@@ -190,11 +275,19 @@ export class SessionBridge {
     if (!this.cfg.leitstand || !host.leitstand || this.leitstandReading) return
     this.leitstandReading = true
     try {
-      this.leitstand = leitstandReport(await host.leitstand())
+      const read = await host.leitstand()
+      const [own, agents] = [leitstandSelf(read.self), leitstandAgents(read.agents)]
+      // An agent's step or end is worth a report at once, as this mod's own tasks are.
+      if (JSON.stringify([own, agents]) !== JSON.stringify([this.own, this.agents])) this.touch()
+      this.own = own
+      this.agents = agents
+      this.leitstand = leitstandReport(read.board, own)
     } catch (err) {
       if (!this.leitstandFailed) host.log(`tessera-bridge: leitstand: ${err instanceof Error ? err.message : String(err)}`)
       this.leitstandFailed = true
       this.leitstand = null
+      this.own = null
+      this.agents = []
     } finally {
       this.leitstandReading = false
     }
@@ -301,6 +394,7 @@ export class SessionBridge {
     // Cleared before the report is made, not once it is answered: a change in between is not in it and needs the next.
     this.dirty = false
     const reply = await quietly(host, () => apiCall(host, this.cfg, '/report', this.body(now)))
+    await this.keepRing(host, reply)
     if (reply === undefined) {
       this.dirty = true
       return undefined
