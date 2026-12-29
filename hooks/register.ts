@@ -276,7 +276,13 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // Once a tool ran (or was refused) the person has answered on the PC: the hint of that call goes. A call that
+  // A call that starts was allowed: the hint of that call goes now, not when a build has run for its ten minutes.
+  on('tool.run', async ($, e, next) => {
+    if (host && e.tool_use_id !== undefined) bridge.peek()?.settleAsk(e.tool_use_id)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Once a call ended without a run (it was refused), its hint goes too. A call that
   // started a background task (or stopped one) changes the session's list of them; a task an agent's loop starts is
   // that agent's and ends with it. A call of an agent's loop that ran counts as its work (a step report is none).
   on('tool.call', async ($, e, next) => {

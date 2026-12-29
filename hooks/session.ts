@@ -596,7 +596,7 @@ export class SessionBridge {
     return true
   }
 
-  /** The tool ran or was refused: the person answered on the PC. */
+  /** The call starts, or was refused: the person answered on the PC. */
   settleAsk(toolUseId: string) {
     if (this.pendingAsks.delete(toolUseId)) this.touch()
   }
