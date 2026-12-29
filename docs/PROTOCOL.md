@@ -148,15 +148,21 @@ Services with a response; the plugin names them under `permissions.ha_commands`.
 | Service | Data | Response |
 |---|---|---|
 | `tessera_claude.get_overview` | – | `{ "sessions": [ { "h", "name", "pc", "state": "idle|work|ask|perm|lost|end", "ctx", "asks", "q", "detail", "fb", "up" } ], "limits": { "at", "kinds": { "five_hour": { "percent", "resets_at" }, … } } }`; `fb` (the owl-leitstand's finding: `ok`, `stuck`, `done`) and `up` (who started the session: its name in the list, else its title in the app, ≤24 chars) only where the leitstand says something of that session |
-| `tessera_claude.get_question` | `{ "question": "qab7" }` | `{ "h", "rev", "status", "session", "name", "parts": [ { "id", "header", "text", "lines": ["…≤46 bytes"], "multi", "options": [ { "id", "label", "description" } ] } ] }` |
+| `tessera_claude.get_question` | `{ "question": "qab7", "display": "kitchen" }` | `{ "h", "rev", "status", "session", "name", "answerable", "parts": [ { "id", "header", "text", "lines": ["…≤46 bytes"], "multi", "options": [ { "id", "label", "description" } ] } ] }` |
 | `tessera_claude.get_hint` | `{ "session": "sab5" }` | `{ "h", "name", "state", "detail" }` |
-| `tessera_claude.answer` | `{ "question": "qab7", "rev": 41, "answers": { "p0": ["o1"], "p1": ["o0", "o2"] }, "display": "kitchen" }` | `{ "accepted": true }` or `{ "accepted": false, "reason": "answered|stale|cancelled|ended|unknown|bad_answer", "by": "display|pc" }` |
+| `tessera_claude.answer` | `{ "question": "qab7", "rev": 41, "answers": { "p0": ["o1"], "p1": ["o0", "o2"] }, "display": "kitchen" }` | `{ "accepted": true }` or `{ "accepted": false, "reason": "answered|stale|cancelled|ended|unknown|bad_answer|view_only", "by": "display|pc" }` |
 | `tessera_claude.get_background` | – | `{ "tasks": [ { "title", "kind", "session", "at", "hm", "done", "total", "note", "calls", "name", "pct" } ] }`, newest first, then the agents that ended (`"state"`, `"took"` in seconds, -1 unknown), at most 10 rows and 2900 bytes; `name` and `pct` only when known; `done` -1 and `total` 0 while unknown, `note` `""` for none, `calls` -1 while unknown |
 | `tessera_claude.set_notify` | `{ "mode": "speech|tone|none" }` | `{ "notify": "speech|tone|none" }` (stored in the entry's options, the same value as the options form) |
 
 An answer is checked before it counts: every part answered, one option for a single choice, only option ids that
 exist, the `rev` the display saw, the question still open and its session alive. The first valid answer wins; every
 later one (a second display, a double tap, the PC) is refused with the reason.
+
+`display` is the name the screen gives itself: its ESPHome device name (plugin 0.1.18). The option `answer_displays`
+of the integration (0.5.0) lists the screens that may answer, compared trimmed and in lower case. Empty, every screen
+answers. Set, `get_question` says `"answerable": false` to a screen that is not listed (or names nobody) and `answer`
+refuses it with `view_only`, before the question is looked at. The name is the screen's own word: the list keeps a
+screen in a shared room from answering, it does not prove who called (that is `allowed_users`).
 
 ## Sensors
 

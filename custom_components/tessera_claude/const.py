@@ -18,6 +18,9 @@ CONF_SPEAK = "speak"
 CONF_HINTS = "hints"
 # User ids allowed to call the services and the HTTP API (empty: everyone; see access.py).
 CONF_ALLOWED_USERS = "allowed_users"
+# The screens that may answer a question, by the name each one gives itself (its ESPHome device name). Empty: every
+# screen. A screen that is not listed still shows the question (see access.py).
+CONF_ANSWER_DISPLAYS = "answer_displays"
 
 DEFAULT_CHIME = "chirp"
 DEFAULT_LANGUAGE = "de-DE"

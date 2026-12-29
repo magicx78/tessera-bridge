@@ -95,11 +95,14 @@ struct Question {
   char status[12] = "";
   tessera::List<Part> parts;
   bool valid = false;
+  // Whether this screen may answer (the integration's option "answer_displays"); false: it only shows the question.
+  bool answerable = true;
 };
 
 // What the popup shows: a new question (a tap opens it) or a session waiting for approval on the PC.
 struct PopupView {
   bool question = true;
+  bool answerable = true;
   char handle[12] = "";
   char name[28] = "";
   tessera::List<tessera::Text> lines;

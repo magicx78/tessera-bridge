@@ -1,5 +1,8 @@
 #include "claude_sessions.h"
 
+#ifndef ESP_SCREEN_HOST
+#include "esphome/core/application.h"
+#endif
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include <algorithm>
@@ -269,8 +272,20 @@ static void parse_overview(Overview &o, JsonObjectConst result) {
   o.at = tessera::epoch();
 }
 
+// The name this screen gives itself to the integration: its ESPHome device name. The integration's option
+// "answer_displays" lists the screens that may answer by it. The bench on a computer has no device and names nobody
+// (as the core's own runtime_tiles::screen_name()).
+static std::string screen_name() {
+#ifndef ESP_SCREEN_HOST
+  return App.get_name().str();
+#else
+  return std::string();
+#endif
+}
+
 static void parse_question(Question &q, JsonObjectConst result) {
   q.parts.clear();
+  q.answerable = result["answerable"] | true;
   copy(q.h, result["h"] | "");
   q.rev = result["rev"] | 0;
   copy(q.session, result["session"] | "");
@@ -2644,6 +2659,14 @@ class QuestionCard : public tessera::Card {
     if (inside(pc_, parent_, p)) { tessera::close_card(); return; }
     if (!q.valid || part_ >= q.parts.size()) return;
     Part &part = q.parts[part_];
+    if (!q.answerable) {
+      // This screen only shows the question: nothing to mark and nothing to send, the pages of the options still turn.
+      if (inside(more_, parent_, p)) {
+        opt_page_ += 1;
+        refresh();
+      }
+      return;
+    }
     if (inside(go_, parent_, p)) {
       if (!any_chosen(part)) return;
       advance();
@@ -2720,7 +2743,7 @@ class QuestionCard : public tessera::Card {
     const int lh = ui::line_height(Font::BODY_LARGE);
     const int n = static_cast<int>(part.options.size());
     // What is left for the question and the options, under the head and over the foot.
-    const bool noted = part.multi;
+    const bool noted = part.multi || !q.answerable;
     const int foot = key_h_ + gap_ + (noted ? ui::line_height(Font::BODY) + gap_ / 2 : 0);
     const int room = height_ - y - foot;
     // The options take their room first: with their descriptions when all fit beside one line of the question,
@@ -2796,9 +2819,9 @@ class QuestionCard : public tessera::Card {
     // The foot.
     hide(note_, !noted);
     lv_obj_set_pos(note_, 0, height_ - key_h_ - gap_ / 2 - ui::line_height(Font::BODY));
-    ui::set_text(note_, note_text(part));
+    ui::set_text(note_, q.answerable ? note_text(part) : std::string(plugin_->text("view_only")));
     place_pc();
-    const bool needs_go = true;
+    const bool needs_go = q.answerable;
     hide(go_, !needs_go);
     if (needs_go) {
       const bool last = part_ + 1 >= q.parts.size();
@@ -2828,6 +2851,7 @@ class QuestionCard : public tessera::Card {
     else if (!std::strcmp(reason, "cancelled")) key = "refused_cancelled";
     else if (!std::strcmp(reason, "ended")) key = "refused_ended";
     else if (!std::strcmp(reason, "bad_answer")) key = "refused_bad";
+    else if (!std::strcmp(reason, "view_only")) key = "refused_view_only";
     else if (!std::strcmp(reason, "failed")) key = "failed";
     ui::set_text(note_, plugin_->text(key.c_str()));
     ui::set_color(note_, theme::INK);
@@ -2948,7 +2972,7 @@ class AskPopup : public tessera::Popup {
     hint_ = ui::label(c.parent, Font::BODY, theme::SUBTLE);
     lv_obj_set_size(hint_, c.width, ui::line_height(Font::BODY));
     lv_obj_set_pos(hint_, 0, y);
-    ui::set_text(hint_, plugin_->text(v.question ? "tap_to_answer" : "tap_to_close"));
+    ui::set_text(hint_, plugin_->text(!v.question ? "tap_to_close" : v.answerable ? "tap_to_answer" : "tap_to_read"));
     plugin_->popup_shown_ = this;
   }
 
@@ -3065,6 +3089,7 @@ void ClaudeSessions::clear_background() {
 void ClaudeSessions::request_question(const char *handle) {
   JsonDocument data;
   data["question"] = handle;
+  data["display"] = screen_name();
   asked_question_ = ask("get_question", data);
   if (!asked_question_ && question_card_) question_card_->failed();
   last_question_ms_ = millis();
@@ -3081,6 +3106,7 @@ bool ClaudeSessions::send_answer() {
   JsonDocument data;
   data["question"] = question_.h;
   data["rev"] = question_.rev;
+  data["display"] = screen_name();
   JsonObject answers = data["answers"].to<JsonObject>();
   for (const Part &part : question_.parts) {
     JsonArray chosen = answers[part.id].to<JsonArray>();
@@ -3294,6 +3320,7 @@ void ClaudeSessions::on_message(JsonObjectConst message) {
         question_for_popup_ = false;
         if (question_.valid && !std::strcmp(question_.status, "open") && question_popup_ && question_popup_->state) {
           popup_.question = true;
+          popup_.answerable = question_.answerable;
           copy(popup_.handle, question_.h);
           copy(popup_.name, question_.name);
           popup_.lines = question_.parts[0].lines;

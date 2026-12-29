@@ -3,7 +3,8 @@
 The Tessera plugin asks them through `tessera::send` (`call_service:tessera_claude.<service>`); the Tessera app
 calls them with `return_response` and hands the plugin the answer. Who else may call them is the option
 `allowed_users` (access.py): empty, everyone; set, the listed users and administrators, and calls without a user
-(automations, scripts, device actions) only for the reads: never `answer` or `set_notify`.
+(automations, scripts, device actions) only for the reads: never `answer` or `set_notify`. Which screens may answer
+is the option `answer_displays`: a screen that is not listed gets `answerable: false` and its answer is refused.
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import Unauthorized
 
-from .access import async_is_allowed
+from .access import async_is_allowed, display_may_answer, note_display
 from .const import (
     CONF_NOTIFY,
     DOMAIN,
@@ -42,7 +43,9 @@ ANSWER_SCHEMA = vol.Schema(
     },
     extra=vol.ALLOW_EXTRA,
 )
-QUESTION_SCHEMA = vol.Schema({vol.Required("question"): str}, extra=vol.ALLOW_EXTRA)
+QUESTION_SCHEMA = vol.Schema(
+    {vol.Required("question"): str, vol.Optional("display", default=""): str}, extra=vol.ALLOW_EXTRA
+)
 HINT_SCHEMA = vol.Schema({vol.Required("session"): str}, extra=vol.ALLOW_EXTRA)
 NOTIFY_SCHEMA = vol.Schema({vol.Required("mode"): vol.In(NOTIFY_MODES)})
 
@@ -65,12 +68,18 @@ async def async_setup_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         return registry.overview(time.monotonic())
 
     async def question(call: ServiceCall) -> ServiceResponse:
-        return registry.question(call.data["question"])
+        # `answerable`: whether this screen may answer (the option `answer_displays`); it shows the question either way.
+        display = call.data.get("display", "")
+        note_display(hass, display)
+        return {**registry.question(call.data["question"]), "answerable": display_may_answer(entry.options, display)}
 
     async def hint(call: ServiceCall) -> ServiceResponse:
         return registry.hint(call.data["session"], time.monotonic())
 
     async def answer(call: ServiceCall) -> ServiceResponse:
+        note_display(hass, call.data.get("display", ""))
+        if not display_may_answer(entry.options, call.data.get("display", "")):
+            return {"accepted": False, "reason": "view_only"}
         return registry.answer(
             call.data["question"], call.data.get("rev"), call.data["answers"], call.data.get("display", "")
         )
