@@ -1,5 +1,10 @@
 import type { AgentInfo, HttpInit, HttpResponse, SessionUsage, TimerCall } from 'claude-code'
 
+import type { Ring } from '../types'
+import type { LeitstandRead } from './leitstand'
+
+export type { Ring }
+
 /**
  * The engine as a hook bound it from its `$`, each member spelled `$.noun.event(...)` there (the engine refuses a
  * module that passes `$` itself around); used by every later hook, timer and request.
@@ -31,6 +36,8 @@ export type Host = {
   usage: () => Promise<SessionUsage>
   /** `$.agent.list`. */
   agents: () => Promise<AgentInfo[]>
-  /** `$.state.get` of the owl-leitstand mod's board: its value, undefined while it has none. Bound only with the option. */
-  leitstand?: () => Promise<unknown>
+  /** `$.state.get` of the owl-leitstand mod's board, own session and agents, as it keeps them. Bound only with the option. */
+  leitstand?: () => Promise<LeitstandRead>
+  /** Keeps `ring` in this mod's state, where owl-leitstand reads whether the PC has to ring itself. */
+  ring?: (ring: Ring) => Promise<void>
 }

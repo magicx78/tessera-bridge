@@ -31,17 +31,21 @@ LIST_LIMIT = 12
 # The longest name in the sensor's lists.
 NAME_LIMIT = 24
 # How many background tasks a session keeps, and the background sensor's lists carry; the longest title.
-TASK_LIMIT = 8
+TASK_LIMIT = 16
 BACKGROUND_LIMIT = 10
 TITLE_LIMIT = 48
 # The longest progress note of a background task.
 NOTE_LIMIT = 40
 TASK_KINDS = ("shell", "agent", "monitor", "workflow")
 # A report's task list is read this far, however long it is.
-TASK_READ_LIMIT = TASK_LIMIT * 4
+TASK_READ_LIMIT = 32
 # The longest age a task is taken with (a day, as the mod keeps a task at most), and the highest counts.
 AGE_LIMIT = 24 * 3600
 PROGRESS_LIMIT = 10_000
+# The agents of a session that ended lately (the owl-leitstand's cards), and how long the list keeps one.
+ENDED_LIMIT = 3
+ENDED_KEEP = 30 * 60.0
+ENDED_STATES = ("done", "failed", "stopped", "over")
 CALLS_LIMIT = 1_000_000
 
 # What the owl-leitstand mod knows of the Desktop app's sessions, as a bridge reports it (`leitstand`): at most this
@@ -79,6 +83,10 @@ class Session:
     last_active: float = 0.0
     # What runs in its background, as it reported last: id, kind, title and the start on the registry's clock.
     tasks: list[dict[str, Any]] | None = None
+    # Its agents that ended lately, newest first (`_ended_of`).
+    ended_agents: list[dict[str, Any]] | None = None
+    # Another session started it (its bridge says so, from the owl-leitstand): it is shown, but nobody rings for it.
+    sub: bool = False
     # The owl-leitstand's board as this session read it last (`_board_of`); None when its bridge sends none.
     board: dict[str, Any] | None = None
     # The row of the boards found to be this session's own, kept while it still fits (`_own_row`).
@@ -187,6 +195,15 @@ def _progress(raw: dict[str, Any]) -> tuple[int | None, int | None]:
     return done, total
 
 
+def _percent(percent: int | None, done: int | None, total: int | None) -> int | None:
+    """How far a running task is, 0..99: the percent it gave, else its steps'; None when it reported neither."""
+    if percent is None or percent < 0:
+        if done is None or total is None:
+            return None
+        percent = int(done * 100 / total + 0.5)
+    return min(99, percent)
+
+
 def _board_of(raw: Any) -> dict[str, Any] | None:
     """The `leitstand` block of a report: `self` (the session's own id in the Desktop app, "" while unknown), `fetched`
     (when the leitstand read its list, in its computer's milliseconds; 0 unknown) and the rows of the other Desktop
@@ -205,9 +222,38 @@ def _board_of(raw: Any) -> dict[str, Any] | None:
             "parent": _text(item.get("parent"), 64),
             "befund": BEFUND_CODES.get(item.get("befund"), "") if isinstance(item.get("befund"), str) else "",
         }
+    known = raw.get("known") is True
     fetched = raw.get("fetched")
     fetched = fetched if isinstance(fetched, (int, float)) and not isinstance(fetched, bool) and math.isfinite(fetched) else 0
-    return {"self": _text(raw.get("self"), 64), "fetched": fetched, "rows": rows}
+    return {
+        "self": _text(raw.get("self"), 64),
+        "known": known,
+        "parent": _text(raw.get("parent"), 64) if known else "",
+        "fetched": fetched,
+        "rows": rows,
+    }
+
+
+def _ended_of(raw: Any, now: float) -> list[dict[str, Any]]:
+    """The `ended` block of a report: agents that ended lately, each with how it ended, when (on the registry's clock)
+    and how many seconds it took (None while unknown)."""
+    ended = []
+    for item in raw[:ENDED_LIMIT] if isinstance(raw, list) else []:
+        agent_id = _text(item.get("id"), 64) if isinstance(item, dict) else ""
+        if not agent_id or item.get("state") not in ENDED_STATES:
+            continue
+        ended.append(
+            {
+                "id": agent_id,
+                "kind": "agent",
+                "name": _text(item.get("name"), NAME_LIMIT),
+                "title": _text(item.get("title"), TITLE_LIMIT) or agent_id,
+                "state": item["state"],
+                "ended": now - _age(item.get("ago")),
+                "took": round(_age(item["took"])) if "took" in item else None,
+            }
+        )
+    return ended
 
 
 def _parts_of(raw: Any) -> list[dict[str, Any]]:
@@ -251,6 +297,8 @@ class Registry:
         # Handles carry a token of this registry's life, so a handle from before a restart fits nothing after it.
         self._boot = "".join(secrets.choice(string.ascii_lowercase) for _ in range(2))
         self._handles = 0
+        # The kinds of event the report being taken raised (`report`).
+        self._raised: list[str] = []
         self.rev = 0
         self.event_rev = 0
         self.event = ""
@@ -277,6 +325,7 @@ class Registry:
 
     def _event(self, kind: str, **data: Any) -> None:
         self.event_rev += 1
+        self._raised.append(kind)
         self.event = f"{kind}:{data.get('handle', '')}"
         self._pending_events.append({"kind": kind, **data})
 
@@ -306,8 +355,10 @@ class Registry:
             # A report that was on its way longer than a newer one: the newer one stands, but the questions it
             # asks about get their answer, as any poll does.
             return {"ok": True, "handle": session.handle, "stale": True, "questions": self._statuses(session, body)}
+        self._raised = []
         session.seq = seq
         session.last_seen = now
+        session.sub = body.get("sub") is True
         session.ended = False
         session.name = _text(body.get("name"), 64) or session.name or session_id[:8]
         session.instance_name = _text(body.get("instance_name"), 32)
@@ -324,14 +375,17 @@ class Registry:
             self._take_limits(instance, limits, body.get("limits_age"), now)
         if session.state == "permission" and session.detail and session.announced_hint != session.detail:
             session.announced_hint = session.detail
-            self._event("hint", handle=session.handle, session=session.name, detail=session.detail)
+            self._event("hint", handle=session.handle, session=session.name, detail=session.detail, sub=session.sub)
         if session.state != "permission":
             session.announced_hint = ""
         self._take_tasks(session, body.get("tasks"), now)
+        session.ended_agents = _ended_of(body.get("ended"), now)
         session.board = _board_of(body.get("leitstand"))
         self._sync_questions(session, body, now)
         self._changed()
-        return {"ok": True, "handle": session.handle, "questions": self._statuses(session, body)}
+        reply = {"ok": True, "handle": session.handle, "questions": self._statuses(session, body)}
+        # What this report raised, for the sound to say whether it announces it (api.py).
+        return {**reply, "raised": self._raised} if self._raised and not session.sub else reply
 
     @staticmethod
     def _take_tasks(session: Session, reported: Any, now: float) -> None:
@@ -354,16 +408,20 @@ class Registry:
             before = known.get(task_id)
             done, total = _progress(raw)
             calls = _count(raw.get("calls"), CALLS_LIMIT)
+            percent = _count(raw.get("percent"), 100)
             tasks.append(
                 {
                     "id": task_id,
                     "kind": kind if kind in TASK_KINDS else "shell",
+                    "name": _text(raw.get("name"), NAME_LIMIT),
                     "title": _text(raw.get("title"), TITLE_LIMIT) or task_id,
                     "started": before["started"] if before else now - age,
                     "done": done,
                     "total": total,
                     "note": _text(raw.get("note"), NOTE_LIMIT),
                     "calls": calls if calls is not None and calls >= 0 else None,
+                    # A percent of its own, else what its steps make; 99 at most while it runs, as the PC shows it.
+                    "percent": _percent(percent, done, total),
                 }
             )
         session.tasks = tasks[-TASK_LIMIT:]
@@ -400,7 +458,7 @@ class Registry:
             )
             self.questions[key] = question
             question.announced = True
-            self._event("question", handle=question.handle, session=session.name, text=parts[0]["text"])
+            self._event("question", handle=question.handle, session=session.name, text=parts[0]["text"], sub=session.sub)
         # A question of this session the bridge no longer lists is over: answered on the PC, aborted, or the mod
         # reloaded. Only this session's.
         for question in list(self.questions.values()):
@@ -513,7 +571,7 @@ class Registry:
         read earlier may list a session archived since. A row found so stays while it fits: when its own board is the
         newest, nothing proves it anew."""
         board = session.board
-        if board and board["self"] in merged:
+        if board and board["self"] and (board["known"] or board["self"] in merged):
             return board["self"]
         for row_id in (session.session_id, f"local_{session.session_id}"):
             if row_id in merged:
@@ -555,11 +613,13 @@ class Registry:
             name_of = {row_id: s.name for s in sessions if (row_id := own[s.key])}
             for session in sessions:
                 row = merged.get(own[session.key])
-                if row is None:
+                board = session.board if session in live else None
+                known = board["parent"] if board and board["known"] and own[session.key] else ""
+                if row is None and not known:
                     continue
-                parent = row["parent"]
+                parent = known or row["parent"]
                 up = name_of.get(parent) or (merged[parent]["title"] if parent in merged else "")
-                found[session.key] = {"fb": row["befund"], "up": _text(up, NAME_LIMIT)}
+                found[session.key] = {"fb": row["befund"] if row else "", "up": _text(up, NAME_LIMIT)}
         return found
 
     def overview(self, now: float) -> dict[str, Any]:
@@ -698,6 +758,18 @@ class Registry:
                 rows.append({**task, "session": session.name, "session_handle": session.handle})
         rows.sort(key=lambda t: (-t["started"], t["session_handle"], t["id"]))
         return rows
+
+    def finished(self, now: float) -> list[dict[str, Any]]:
+        """The agents that ended lately, of the sessions that report, newest first: ENDED_LIMIT in all, none older than
+        ENDED_KEEP."""
+        rows = [
+            {**agent, "session": session.name}
+            for session in self.sessions.values()
+            if session.shown_state(now) not in ("lost", "ended")
+            for agent in session.ended_agents or []
+            if now - agent["ended"] < ENDED_KEEP
+        ]
+        return sorted(rows, key=lambda a: -a["ended"])[:ENDED_LIMIT]
 
     def live_sessions(self, now: float) -> list[Session]:
         return [s for s in self.sessions.values() if s.shown_state(now) not in ("ended",)]

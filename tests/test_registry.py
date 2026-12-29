@@ -436,13 +436,13 @@ def test_background_tool_calls_are_bounded():
 
 
 def test_a_long_task_list_is_read_only_so_far():
-    """A report with thousands of tasks costs no more than its first TASK_LIMIT * 4; duplicates count once."""
+    """A report with thousands of tasks costs no more than its first 32; duplicates count once."""
     r = Registry()
     tasks = [{"id": "dup", "title": "first"}, {"id": "dup", "title": "second"}] + [{"id": f"t{i}", "title": "t"} for i in range(5000)]
     r.report(report("pc1", "a", 1, "A", "working", tasks=tasks), now=100)
     ids = {t["id"] for t in r.background(100)}
-    # The first 32 entries are read: dup (twice) and t0..t29; the newest 8 of them stay.
-    assert ids == {f"t{i}" for i in range(22, 30)}
+    # The first 32 entries are read: dup (twice) and t0..t29; the newest 16 of them stay.
+    assert ids == {f"t{i}" for i in range(14, 30)}
 
 
 if __name__ == "__main__":
@@ -613,3 +613,64 @@ def test_a_long_folder_matches_its_row():
     r.report(report("pc1", "a", 1, "a", cwd=long, leitstand=board(("local_b", "B", "/p/b", "", ""))), now=0)
     r.report(report("pc1", "b", 1, "b", cwd="/p/b", leitstand=board(("local_a", "A", long, "", "haengt"))), now=0)
     assert by_handle(r)["a"]["fb"] == "stuck"
+
+
+# ---- Who rings, and the leitstand's own word on a session and its agents ----
+
+
+def own_board(own: str, parent: str = "", *rows):
+    return {**board(*rows, own=own), "known": True, "parent": parent}
+
+
+def test_the_app_s_own_word_on_a_session_is_taken_without_guessing():
+    r = Registry()
+    # Two sessions in one folder: the guess gives up, the app's word does not.
+    r.report(report("pc1", "m", 1, "Plan", cwd="/p", leitstand=own_board("local_m", "", ("local_c", "Tests", "/p", "local_m", "haengt"))), now=0)
+    r.report(report("pc1", "c", 1, "Tests", cwd="/p", sub=True, leitstand=own_board("local_c", "local_m", ("local_m", "Plan", "/p", "", ""))), now=0)
+    rows = {s["name"]: s for s in r.overview(1)["sessions"]}
+    assert rows["Tests"]["up"] == "Plan" and rows["Tests"]["fb"] == "stuck"
+    assert "up" not in rows["Plan"]
+
+
+def test_a_sub_session_knows_its_parent_even_when_no_board_lists_it():
+    r = Registry()
+    r.report(report("pc1", "c", 1, "Tests", cwd="/p", sub=True, leitstand=own_board("local_c", "local_m", ("local_m", "Plan", "/q", "", ""))), now=0)
+    assert r.overview(1)["sessions"][0]["up"] == "Plan"
+
+
+def test_a_sub_session_raises_its_events_marked_and_no_sound():
+    r = Registry()
+    main = r.report(report("pc1", "a", 1, "A", "asking", [question("t1")]), now=0)
+    assert main["raised"] == ["question"]
+    again = r.report(report("pc1", "a", 2, "A", "asking", [question("t1")]), now=1)
+    assert "raised" not in again
+    sub = r.report(report("pc1", "b", 1, "B", "asking", [question("t1")], sub=True), now=2)
+    assert "raised" not in sub
+    hint = r.report(report("pc1", "b", 2, "B", "permission", detail="Bash: ls", sub=True), now=3)
+    assert "raised" not in hint
+    assert [(e["kind"], e["sub"]) for e in r.take_events()] == [("question", False), ("question", True), ("hint", True)]
+    # Shown all the same.
+    assert r.event.startswith("hint:")
+
+
+def test_an_agent_carries_its_name_and_percent_and_ended_ones_stay_a_while():
+    r = Registry()
+    tasks = [
+        {"id": "a1", "kind": "agent", "name": "Prüfer", "title": "Tests", "age": 5, "percent": 40},
+        {"id": "a2", "kind": "agent", "title": "x", "age": 4, "done": 4, "total": 4},
+        {"id": "a3", "kind": "agent", "title": "y", "age": 3},
+    ]
+    ended = [
+        {"id": "e1", "name": "Sucher", "title": "Fehler", "state": "failed", "ago": 60, "took": 120},
+        {"id": "e2", "title": "z", "state": "nonsense", "ago": 1},
+        {"id": "e3", "title": "z", "state": "over", "ago": 1790},
+    ]
+    r.report(report("pc1", "a", 1, "A", "working", tasks=tasks, ended=ended), now=5000)
+    rows = {t["id"]: t for t in r.background(5000)}
+    assert (rows["a1"]["name"], rows["a1"]["percent"]) == ("Prüfer", 40)
+    # A task that runs is never full, and one that reports nothing has no percent.
+    assert rows["a2"]["percent"] == 99 and rows["a3"]["percent"] is None
+    assert [(a["id"], a["state"], a["took"]) for a in r.finished(5000)] == [("e1", "failed", 120), ("e3", "over", None)]
+    assert [a["id"] for a in r.finished(5020)] == ["e1"]
+    r.report(report("pc1", "a", 2, "A", "idle", ended="garbage"), now=5201)
+    assert r.finished(5201) == []

@@ -30,7 +30,7 @@ from .const import (
     SERVICE_OVERVIEW,
     SERVICE_QUESTION,
 )
-from .sensor import background_rows
+from .sensor import background_answer
 
 ANSWER_SCHEMA = vol.Schema(
     {
@@ -72,7 +72,7 @@ async def async_setup_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         )
 
     async def background(call: ServiceCall) -> ServiceResponse:
-        return {"tasks": background_rows(registry)}
+        return background_answer(registry)
 
     async def set_notify(call: ServiceCall) -> ServiceResponse:
         # The options are the one place the mode lives; the update listener reloads the announcer and the sensor.

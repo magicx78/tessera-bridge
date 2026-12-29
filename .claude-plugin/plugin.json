@@ -1,11 +1,12 @@
 {
   "name": "tessera-bridge",
-  "version": "0.2.13",
+  "version": "0.3.0",
   "description": "Reports every Claude session (state, context, the account's limits, open questions) to the tessera_claude integration in Home Assistant, so Tessera screens show them all and answer questions",
   "author": {
     "name": "magicx78"
   },
   "license": "MIT",
+  "types": "./types/index.d.ts",
   "userConfig": {
     "haUrl": {
       "type": "string",
@@ -51,7 +52,7 @@
     "leitstand": {
       "type": "string",
       "title": "owl-leitstand",
-      "description": "on: you have the owl-leitstand mod; its board (which session started which, the Hausmeister's findings) goes to Home Assistant and shows on the screens' sessions card. off: nothing of it is read or sent.",
+      "description": "on: you have the owl-leitstand mod; its board (which session started which, the Hausmeister's findings) and this session's agents go to Home Assistant and show on the screens; sub-sessions are shown but never announced. off: nothing of it is read or sent.",
       "default": "off",
       "options": [
         "on",

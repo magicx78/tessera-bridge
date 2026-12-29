@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import time
 from typing import Any
 
@@ -77,9 +78,39 @@ def background_rows(registry: Registry) -> list[dict[str, Any]]:
                 "total": row["total"] if row.get("total") is not None else 0,
                 "note": row.get("note") or "",
                 "calls": row["calls"] if row.get("calls") is not None else -1,
+                "name": row.get("name") or "",
+                "pct": row["percent"] if row.get("percent") is not None else -1,
             }
         )
     return rows
+
+
+# The get_background service's answer stays under what the Tessera app hands a screen (about 3 KB in all).
+ANSWER_BYTES = 2900
+
+
+def background_answer(registry: Registry) -> dict[str, Any]:
+    """The get_background service's answer: the running tasks, then the agents that ended lately (`state` how, `took`
+    how many seconds, -1 while unknown), at most BACKGROUND_LIMIT rows and ANSWER_BYTES; the last ones give way. A key
+    that says nothing (no name, no percent, no state) is left out."""
+    rows = []
+    for row in background_rows(registry):
+        rows.append({k: v for k, v in row.items() if not (k == "name" and not v) and not (k == "pct" and v < 0)})
+    for agent in registry.finished(time.monotonic()):
+        rows.append(
+            {
+                "title": agent["title"],
+                "kind": "agent",
+                "session": agent["session"][:NAME_LIMIT],
+                "state": agent["state"],
+                "took": agent["took"] if agent["took"] is not None else -1,
+                **({"name": agent["name"]} if agent["name"] else {}),
+            }
+        )
+    rows = rows[:BACKGROUND_LIMIT]
+    while rows and len(json.dumps({"tasks": rows}, ensure_ascii=False).encode()) > ANSWER_BYTES:
+        rows.pop()
+    return {"tasks": rows}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
@@ -278,7 +309,7 @@ class BackgroundSensor(ClaudeSensor):
     _attr_icon = "mdi:progress-clock"
     _attr_state_class = SensorStateClass.MEASUREMENT
     # The lists change with every step and tool call of an agent: the screen reads them live, the recorder keeps none.
-    _unrecorded_attributes = frozenset({"bg_titles", "bg_kinds", "bg_sess", "bg_at", "bg_hm", "bg_done", "bg_total", "bg_calls"})
+    _unrecorded_attributes = frozenset({"bg_titles", "bg_kinds", "bg_sess", "bg_at", "bg_hm", "bg_done", "bg_total", "bg_calls", "bg_names", "bg_pct"})
 
     def __init__(self, registry: Registry) -> None:
         super().__init__(registry, "claude_background", "Claude Background")
@@ -299,4 +330,6 @@ class BackgroundSensor(ClaudeSensor):
             "bg_done": [row["done"] for row in rows],
             "bg_total": [row["total"] for row in rows],
             "bg_calls": [row["calls"] for row in rows],
+            "bg_names": [row["name"] for row in rows],
+            "bg_pct": [row["pct"] for row in rows],
         }

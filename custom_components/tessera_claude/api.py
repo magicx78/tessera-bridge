@@ -59,6 +59,10 @@ class TesseraClaudeView(HomeAssistantView):
                     [(l.get("kind"), l.get("percent")) for l in limits if isinstance(l, dict)],
                 )
             reply = registry.report(body, now)
+            # Who rings: whether this house can announce, and whether it just did (docs/PROTOCOL.md, "Who rings").
+            rings = entry.runtime_data.announcer.rings()
+            reply["rings"] = rings
+            reply["announced"] = any(rings[kind] for kind in reply.pop("raised", []))
         elif action == "claim":
             reply = registry.claim(body)
         else:
