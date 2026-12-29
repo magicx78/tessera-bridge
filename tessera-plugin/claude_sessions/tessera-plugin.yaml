@@ -113,7 +113,7 @@ tiles:
   # stage at work and the ones that come next. The integration's roadmap sensor (sensor.claude_roadmap, from 0.4.0).
   - id: roadmap
     name: tile_roadmap_name
-    icon: map-marker-path
+    icon: map-marker-outline
     sizes: { min: 1x1, max: 3x3 }
     # The words and bars of six projects, and twelve lines of stages with their icons.
     memory: 4000

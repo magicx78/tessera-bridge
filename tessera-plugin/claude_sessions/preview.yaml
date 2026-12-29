@@ -4,6 +4,17 @@ tiles:
   - tile: overview
     name: Claude
     entity: sensor.claude_sessions
+  - tile: roadmap
+    entity: sensor.claude_roadmap
+    sizes: [1x1, 2x1, 2x2, 1x2, 3x3]
+  - tile: roadmap
+    name: One project
+    entity: sensor.claude_roadmap_one
+    sizes: [2x2]
+  - tile: roadmap
+    name: No roadmap
+    entity: sensor.claude_roadmap_empty
+    sizes: [1x1, 2x1]
   - tile: overview
     name: Nothing running
     entity: sensor.claude_sessions_empty
@@ -125,17 +136,6 @@ tiles:
     entity: sensor.claude_background_empty
     options: { instrument: true }
     sizes: [2x1]
-  - tile: roadmap
-    entity: sensor.claude_roadmap
-    sizes: [1x1, 2x1, 2x2, 1x2, 3x3]
-  - tile: roadmap
-    name: One project
-    entity: sensor.claude_roadmap_one
-    sizes: [2x2]
-  - tile: roadmap
-    name: No roadmap
-    entity: sensor.claude_roadmap_empty
-    sizes: [1x1, 2x1]
 
 states:
   sensor.claude_roadmap:

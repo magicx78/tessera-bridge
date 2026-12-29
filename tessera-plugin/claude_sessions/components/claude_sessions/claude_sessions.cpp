@@ -1934,9 +1934,10 @@ class BackgroundTile : public tessera::Tile {
 
 // ---- The roadmap tile: how far each project is, what is at work and what comes next ----
 
-static constexpr uint32_t ICON_ROADMAP = 0xF0D08;     // map-marker-path
+// All four of the glyphs every screen carries (tile_icons.py of Tessera): one of another name draws an empty box.
+static constexpr uint32_t ICON_ROADMAP = 0xF07D9;     // map-marker-outline
 static constexpr uint32_t ICON_STAGE_WORK = 0xF040A;  // play
-static constexpr uint32_t ICON_STAGE_NEXT = 0xF0130;  // circle-outline
+static constexpr uint32_t ICON_STAGE_NEXT = 0xF09DE;  // circle-medium
 static constexpr uint32_t ICON_STAGE_DONE = 0xF012C;  // check
 static constexpr int MAX_ROADMAPS = 6;
 static constexpr int MAX_STAGES = 5;
@@ -2051,23 +2052,35 @@ class RoadmapTile : public tessera::Tile {
       return;
     }
 
-    // A project takes a line (its name, its count) and a bar; a stage a line of its own.
     const int bar_gap = std::max(1, gap_ / 2);
-    const int line_h = std::max(body_h, ui::line_height(Font::ICON_SMALL));
-    const int block_h = body_h + bar_gap + bar_h_;
     const int room = height_ - head_ - gap_;
-    if ((columns_ < 2 && rows_ < 2) || room < block_h) {
+    if ((columns_ < 2 && rows_ < 2) || room < body_h + bar_gap + bar_h_) {
       paint_one(body_h);
       return;
     }
     hide(big_, true);
     hide(note_, true);
 
-    // Every project that fits gets its block; then what is left goes to the stages, the first project's first, but
-    // never so much that the stage at work of a later project would not fit.
+    // A project takes a line (its name, its count) and a bar; a stage a line of its own. Written larger where all of it
+    // fits that way.
     const int total = static_cast<int>(plans_.size());
+    int all_stages = 0;
+    for (const RoadmapRow &plan : plans_) all_stages += std::max(1, stage_count(plan));
+    const auto row_h = [](Font f) { return ui::line_height(f); };
+    const auto stage_h = [](Font f) { return std::max(ui::line_height(f), ui::line_height(Font::ICON_SMALL)); };
+    Font face = Font::BODY;
+    if (all_stages <= MAX_STAGE_LINES &&
+        total * (row_h(Font::BODY_LARGE) + bar_gap + bar_h_) + (total - 1) * gap_ +
+                all_stages * (stage_h(Font::BODY_LARGE) + bar_gap) <= room)
+      face = Font::BODY_LARGE;
+    const int text_h = row_h(face), line_h = stage_h(face);
+    const int block_h = text_h + bar_gap + bar_h_;
+
+    // Every project that fits gets its block, but the first keeps room for its stage at work where the tile is two rows
+    // high or more; then what is left goes to the stages, one for each project before the first gets all of its own.
+    const int first = rows_ >= 2 && block_h + bar_gap + line_h <= room ? bar_gap + line_h : 0;
     int shown = 1;
-    while (shown < total && (shown + 1) * block_h + shown * gap_ <= room) ++shown;
+    while (shown < total && (shown + 1) * block_h + shown * gap_ + first <= room) ++shown;
     int left = std::min(MAX_STAGE_LINES, (room - shown * block_h - (shown - 1) * gap_) / (line_h + bar_gap));
     int lines[MAX_ROADMAPS] = {};
     for (int i = 0; i < shown && left > 0; ++i) {
@@ -2090,19 +2103,21 @@ class RoadmapTile : public tessera::Tile {
           std::to_string(plan.total));
       count += " · " + percent;
       // In a narrow tile the name goes before the count: the percent alone stays.
-      if (ui::text_width(count, Font::BODY) > width_ / 2) count = percent;
-      const int count_w = std::min(width_ / 2, ui::text_width(count, Font::BODY) + ui::px(4));
+      if (ui::text_width(count, face) > width_ / 2) count = percent;
+      const int count_w = std::min(width_ / 2, ui::text_width(count, face) + ui::px(4));
       hide(row_name_[i], false);
-      lv_obj_set_size(row_name_[i], std::max(1, width_ - count_w - ui::px(4)), body_h);
+      ui::set_font(row_name_[i], face);
+      lv_obj_set_size(row_name_[i], std::max(1, width_ - count_w - ui::px(4)), text_h);
       lv_obj_set_pos(row_name_[i], 0, y);
       ui::set_text(row_name_[i], plan.name);
       ui::set_color(row_name_[i], theme::INK);
       hide(row_count_[i], false);
-      lv_obj_set_size(row_count_[i], count_w, body_h);
+      ui::set_font(row_count_[i], face);
+      lv_obj_set_size(row_count_[i], count_w, text_h);
       lv_obj_set_pos(row_count_[i], width_ - count_w, y);
       ui::set_text(row_count_[i], count);
       ui::set_color(row_count_[i], theme::MUTED);
-      y += body_h + bar_gap;
+      y += text_h + bar_gap;
       paint_bar(row_track_[i], row_fill_[i], 0, y, width_, bar_h_, plan.done * 1000 / plan.total,
                 complete ? Tone::GOOD : Tone::ACCENT);
       hide(row_fill_[i], plan.done == 0);
@@ -2116,11 +2131,12 @@ class RoadmapTile : public tessera::Tile {
         ++line;
         hide(icon, false);
         hide(text, false);
+        ui::set_font(text, face);
         ui::set_text(icon, ui::icon(complete ? ICON_STAGE_DONE : work ? ICON_STAGE_WORK : ICON_STAGE_NEXT));
         ui::set_tone(icon, complete ? Tone::GOOD : work ? Tone::ACCENT : Tone::NORMAL, theme::MUTED);
         lv_obj_set_pos(icon, 0, y + (line_h - ui::line_height(Font::ICON_SMALL)) / 2);
-        lv_obj_set_size(text, std::max(1, width_ - icon_w), body_h);
-        lv_obj_set_pos(text, icon_w, y + (line_h - body_h) / 2);
+        lv_obj_set_size(text, std::max(1, width_ - icon_w), text_h);
+        lv_obj_set_pos(text, icon_w, y + (line_h - text_h) / 2);
         ui::set_text(text, complete ? plugin_->text("roadmap_complete") : plan.stage[s]);
         ui::set_color(text, work ? theme::INK : theme::MUTED);
         y += line_h;
