@@ -125,8 +125,50 @@ tiles:
     entity: sensor.claude_background_empty
     options: { instrument: true }
     sizes: [2x1]
+  - tile: roadmap
+    entity: sensor.claude_roadmap
+    sizes: [1x1, 2x1, 2x2, 1x2, 3x3]
+  - tile: roadmap
+    name: One project
+    entity: sensor.claude_roadmap_one
+    sizes: [2x2]
+  - tile: roadmap
+    name: No roadmap
+    entity: sensor.claude_roadmap_empty
+    sizes: [1x1, 2x1]
 
 states:
+  sensor.claude_roadmap:
+    state: "3"
+    attributes:
+      rm_names: [Leitstand, Garden irrigation, Homelab docs]
+      rm_done: [4, 0, 6]
+      rm_total: [8, 5, 6]
+      rm_run: [1, 0, 0]
+      rm_s1: [Roadmap on the screens, Lay the pipes, ""]
+      rm_s2: [Move the cards, Connect the valves, ""]
+      rm_s3: [Clawd figures, Soil sensors, ""]
+      rm_s4: [Project pictures, "", ""]
+      rm_s5: ["", "", ""]
+  sensor.claude_roadmap_one:
+    state: "1"
+    attributes:
+      rm_names: [Leitstand]
+      rm_done: [4]
+      rm_total: [9]
+      rm_run: [2]
+      rm_s1: [Roadmap on the screens]
+      rm_s2: [Move the cards]
+      rm_s3: [Clawd figures]
+      rm_s4: [Project pictures]
+      rm_s5: [Release]
+  sensor.claude_roadmap_empty:
+    state: "0"
+    attributes:
+      rm_names: []
+      rm_done: []
+      rm_total: []
+      rm_run: []
   sensor.claude_background:
     state: "5"
     attributes:

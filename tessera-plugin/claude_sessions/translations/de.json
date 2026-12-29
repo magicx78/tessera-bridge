@@ -84,7 +84,12 @@
     "fb_ok": "geprüft",
     "fb_stuck": "hängt",
     "fb_done": "kann ins Archiv",
-    "started_by": "von {n}"
+    "started_by": "von {n}",
+    "roadmap_title": "Fahrplan",
+    "roadmap_none": "Kein Fahrplan",
+    "choose_roadmap_sensor": "Fahrplan-Sensor wählen",
+    "roadmap_stages": "{a} von {b}",
+    "roadmap_complete": "Alles fertig"
   },
   "app": {
     "name": "Claude-Sessions",
@@ -120,6 +125,8 @@
     "window_week": "Woche",
     "opt_instrument": "Instrument-Look",
     "opt_instrument_hint": "Dunkler Grund im hellen und im dunklen Look, wie ein Messgerät: Texte, Balken und Animation leuchten darauf. Aus: Die Kachel folgt dem Look des Screens.",
-    "card_background": "Claude im Hintergrund"
+    "card_background": "Claude im Hintergrund",
+    "tile_roadmap_name": "Claude-Fahrplan",
+    "tile_roadmap_example": "Leitstand 4 von 8 · 50 %"
   }
 }

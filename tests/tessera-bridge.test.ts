@@ -6,7 +6,7 @@ import { backgroundStart, endedTasks, progressReport, shortenCommand, stoppedTas
 import { baseName, describeCall } from '../hooks/describe'
 import { readConfig } from '../hooks/ha'
 import type { Host } from '../hooks/host'
-import { LEITSTAND_ROWS, leitstandAgents, leitstandReport, leitstandSelf } from '../hooks/leitstand'
+import { LEITSTAND_ROWS, leitstandAgents, leitstandReport, leitstandRoadmap, leitstandSelf } from '../hooks/leitstand'
 import { toReported, toToolAnswers } from '../hooks/questions'
 import { Bridge, POLL_MS, SessionBridge } from '../hooks/session'
 
@@ -1606,4 +1606,43 @@ test("the leitstand's agents are told by their cards, ended ones apart; a sub-se
   clock.now += 31 * 60_000
   await session.report(host)
   expect('ended' in w.bodies.at(-1)!).toBe(false)
+})
+
+const PLAN = {
+  titel: 'Leitstand',
+  etappen: [
+    { titel: 'Limits', stand: 'fertig' },
+    { titel: 'Fahrplan', stand: 'laeuft' },
+    { titel: 'Clawd', stand: 'offen' },
+    { titel: '', stand: 'offen' },
+  ],
+  error: null,
+}
+
+test("the leitstand's roadmap is told by its count and the stages ahead", () => {
+  expect(leitstandRoadmap({ shape: 'fahrplan-1', value: PLAN })).toEqual({
+    title: 'Leitstand',
+    done: 1,
+    total: 3,
+    running: ['Fahrplan'],
+    next: ['Clawd'],
+  })
+  // No file, one the leitstand could not read, one without a stage, or another value: no roadmap.
+  expect(leitstandRoadmap({ shape: 'fahrplan-1', value: null })).toBe(null)
+  expect(leitstandRoadmap({ titel: '', etappen: [], error: 'kein gültiges JSON' })).toBe(null)
+  expect(leitstandRoadmap({ titel: 'x', etappen: [], error: null })).toBe(null)
+  expect(leitstandRoadmap(undefined)).toBe(null)
+})
+
+test('with the option leitstand on, the report carries the roadmap', { options: { ...OPTIONS, leitstand: 'on' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const ha = mockHa(on)
+  on('state.get', (_, e) => {
+    const isPlan = (e as unknown as { key: string }).key === 'fahrplan'
+    return { value: { value: isPlan ? { shape: 'fahrplan-1', value: PLAN } : undefined, version: isPlan ? 1 : 0 } }
+  })
+  await start($)
+  await clock.advance(16_000)
+  expect((ha.lastReport()?.roadmap as { done: number }).done).toBe(1)
+  expect('leitstand' in (ha.lastReport() ?? {})).toBe(false)
 })

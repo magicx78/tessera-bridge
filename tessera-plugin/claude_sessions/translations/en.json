@@ -84,7 +84,12 @@
     "fb_ok": "checked",
     "fb_stuck": "stuck",
     "fb_done": "can be archived",
-    "started_by": "from {n}"
+    "started_by": "from {n}",
+    "roadmap_title": "Roadmap",
+    "roadmap_none": "No roadmap",
+    "choose_roadmap_sensor": "Choose the roadmap sensor",
+    "roadmap_stages": "{a} of {b}",
+    "roadmap_complete": "All done"
   },
   "app": {
     "name": "Claude sessions",
@@ -120,6 +125,8 @@
     "window_week": "Week",
     "opt_instrument": "Instrument look",
     "opt_instrument_hint": "A dark face in the light and the dark look, like a gauge: the words, bars and animation glow on it. Off: the tile follows the screen's look.",
-    "card_background": "Claude in the background"
+    "card_background": "Claude in the background",
+    "tile_roadmap_name": "Claude roadmap",
+    "tile_roadmap_example": "Leitstand 4 of 8 · 50%"
   }
 }

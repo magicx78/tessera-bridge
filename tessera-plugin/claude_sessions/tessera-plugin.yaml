@@ -4,7 +4,7 @@
 # tessera-bridge mod in each session. No code and no words here: every name, label and hint is a key into
 # translations/<language>.json, part "app" (docs/MANIFEST.md of the plugins repository).
 id: claude_sessions
-version: 0.1.16
+version: 0.1.17
 # 0.28: a card that is an instrument's face (CardColor::INSTRUMENT, the option "instrument"); 0.27: the instrument
 # roles (theme::INSTRUMENT...); 0.25: a tile over the whole page (`full` beside `min` and `max`, TileContext::full);
 # 0.18: a popup for a new question (show_popup); 0.12: a card's on_tap and tap_point; 0.10: ui::text and PSRAM.
@@ -109,6 +109,19 @@ tiles:
     preview: { title: "{name}", value: "{state}" }
     options:
       - { id: instrument, kind: toggle, default: false, label: opt_instrument, hint: opt_instrument_hint }
+  # How far each project is by its docs/roadmap.json (the owl-leitstand mod reads it on the PC): the count, a bar, the
+  # stage at work and the ones that come next. The integration's roadmap sensor (sensor.claude_roadmap, from 0.4.0).
+  - id: roadmap
+    name: tile_roadmap_name
+    icon: map-marker-path
+    sizes: { min: 1x1, max: 3x3 }
+    # The words and bars of six projects, and twelve lines of stages with their icons.
+    memory: 4000
+    domains: [sensor]
+    has_attributes: [rm_names]
+    attributes: [rm_names, rm_done, rm_total, rm_run, rm_s1, rm_s2, rm_s3, rm_s4, rm_s5]
+    example: tile_roadmap_example
+    preview: { title: "{name}", value: "{state}" }
 
 cards:
   - { id: sessions, name: card_sessions }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.17
+- A new tile "Claude roadmap" (1x1 to 3x3): how far each project is, with a bar ("4 of 8 · 50%"), the stage at work and the ones that come next, as the **owl-leitstand** mod shows it on the PC. The stages come from `docs/roadmap.json` in the project's folder; a project shows while one of its sessions runs. Needs the integration 0.4.0, the tessera-bridge mod 0.4.0 with its option **owl-leitstand** on, and owl-leitstand 0.8.0.
+- To use it: place the tile in the layout editor and choose `sensor.claude_roadmap`. The other tiles stay as they were.
+
 ## 0.1.16
 - The tiles "Claude active" and "Claude in the background" can be the whole page: pick the size "Whole page" in the layout editor. On a grid of three by three cells or more the page is laid out anew, not stretched: "Claude active" writes the number, the time and the title larger, lists every session (not only the active ones) with its context fill and state, puts the account's limits on the last line, and gives the animation the whole right half; "Claude in the background" writes each task larger, with a second line (its session and "2 of 3 steps · 67%" or "5 actions") and a thicker bar. On a smaller grid the whole page looks like a tile of those cells. The smaller sizes stay as they were.
 - A new option "Instrument look" on both tiles, off at first: the card is dark in the light and the dark look, like a gauge, and the words, bars and animation are drawn in the instrument's colours (the working colour is its green glow; amber for an approval and the red ground for a question stay). Nothing changes while it is off.
