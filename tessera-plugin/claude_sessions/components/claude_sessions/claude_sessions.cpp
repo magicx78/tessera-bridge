@@ -1464,6 +1464,11 @@ static uint32_t kind_icon(const char *kind) {
 
 // A task runs long: the accent in its first hour, amber from one hour, red from four.
 static Tone age_tone(const BackgroundRow &row, uint32_t epoch) {
+  // An agent goes by its state, as on the PC: at work in the accent, done green, failed red.
+  if (!std::strcmp(row.ended, "done")) return Tone::GOOD;
+  if (!std::strcmp(row.ended, "failed")) return Tone::ALERT;
+  if (row.ended[0]) return Tone::NORMAL;
+  if (!std::strcmp(row.kind, "agent")) return Tone::ACCENT;
   if (!row.at || !epoch || epoch < row.at) return Tone::ACCENT;
   const uint32_t age = epoch - row.at;
   return age >= 4 * 3600 ? Tone::ALERT : age >= 3600 ? Tone::BUSY : Tone::ACCENT;
@@ -1471,17 +1476,26 @@ static Tone age_tone(const BackgroundRow &row, uint32_t epoch) {
 
 static bool has_progress(const BackgroundRow &row) { return row.total > 0 && row.done >= 0 && row.done <= row.total; }
 
-// How far a task is, in thousandths: the bar FILLS. By the steps it reported (done / total), else by its age against
-// eight hours (0.1.12: it used to show what was left). Never less than a sliver while it runs.
-static int progress_share_pm(const BackgroundRow &row, uint32_t epoch) {
-  static constexpr uint32_t AGE_SPAN = 8 * 3600;
-  int pm = 0;
-  if (has_progress(row)) {
-    pm = row.done * 1000 / row.total;
-  } else if (row.at && epoch >= row.at) {
-    pm = static_cast<int>(std::min<uint32_t>(epoch - row.at, AGE_SPAN) * 1000 / AGE_SPAN);
-  }
-  return std::max(60, std::min(1000, pm));
+// A bar only for a task that runs and said how far it is (0.1.15: before, one without a report filled with its age and
+// looked like progress).
+static bool has_bar(const BackgroundRow &row) { return !row.ended[0] && row.pct >= 0; }
+
+// How far a task is, in thousandths: the bar fills. Never less than a sliver.
+static int progress_share_pm(const BackgroundRow &row) { return std::max(60, std::min(1000, row.pct * 10)); }
+
+// "Name · what it does" of an agent that has a name, else what it does.
+static std::string task_title(const BackgroundRow &row) {
+  if (!row.name[0] || !std::strcmp(row.name, row.title)) return row.title;
+  return std::string(row.name) + " · " + row.title;
+}
+
+// How an agent stands, in the words of its card on the PC.
+static const char *agent_state(const tessera::Plugin *plugin, const BackgroundRow &row) {
+  if (!std::strcmp(row.ended, "done")) return plugin->text("agent_done");
+  if (!std::strcmp(row.ended, "failed")) return plugin->text("agent_failed");
+  if (!std::strcmp(row.ended, "stopped")) return plugin->text("agent_stopped");
+  if (row.ended[0]) return plugin->text("agent_over");
+  return plugin->text("state_work");
 }
 
 // A bar of two blocks made in create()/open(): the track, the fill inside it as long as `pm` of it, in the tone.
@@ -1504,11 +1518,9 @@ static lv_obj_t *bar_block(lv_obj_t *parent, theme::Role role) {
   return o;
 }
 
-// "a/b" when the task reported steps, else "" .
+// "40 %" of a task that runs and said how far it is, else "".
 static std::string progress_word(const tessera::Plugin *plugin, const BackgroundRow &row) {
-  if (!has_progress(row)) return "";
-  return tessera::fill(tessera::fill(plugin->text("background_done"), "a", std::to_string(row.done)).c_str(), "b",
-                       std::to_string(row.total));
+  return has_bar(row) ? tessera::format(plugin->text("background_percent"), row.pct) : std::string();
 }
 
 // Steps are known only when the numbers make sense: at least one step, and no more done than there are.
@@ -1524,6 +1536,9 @@ static void sane(BackgroundRow &row) {
   }
   // Tool calls are an agent's: a shell keeps none, and a count below zero is unknown.
   if (row.calls < 0 || std::strcmp(row.kind, "shell") == 0) row.calls = -1;
+  // An older integration sends steps alone: their percent, 99 at most while it runs, as the PC reckons it.
+  if (row.pct < 0 && has_progress(row)) row.pct = (row.done * 100 + row.total / 2) / row.total;
+  row.pct = std::max(-1, std::min(99, row.pct));
 }
 
 // The rows of the background sensor: its parallel lists, with the steps from the mod (-1 and 0 where unknown).
@@ -1532,6 +1547,7 @@ static void parse_background(tessera::List<BackgroundRow> &tasks, JsonObjectCons
   JsonArrayConst titles = a["bg_titles"], kinds = a["bg_kinds"], sess = a["bg_sess"], hm = a["bg_hm"];
   // A list shorter than the titles (or missing, from an older integration) leaves its rows unknown.
   JsonArrayConst at = a["bg_at"], done = a["bg_done"], total = a["bg_total"], calls = a["bg_calls"];
+  JsonArrayConst names = a["bg_names"], pct = a["bg_pct"];
   for (size_t i = 0; i < titles.size() && i < static_cast<size_t>(MAX_TASK_ROWS); ++i) {
     BackgroundRow row;
     copy(row.title, titles[i] | "");
@@ -1542,6 +1558,8 @@ static void parse_background(tessera::List<BackgroundRow> &tasks, JsonObjectCons
     row.done = i < done.size() ? (done[i] | -1) : -1;
     row.total = i < total.size() ? (total[i] | 0) : 0;
     row.calls = i < calls.size() ? (calls[i] | -1) : -1;
+    row.pct = i < pct.size() ? (pct[i] | -1) : -1;
+    copy(row.name, i < names.size() ? (names[i] | "") : "");
     sane(row);
     tasks.push_back(row);
   }
@@ -1562,6 +1580,10 @@ static void parse_background_result(tessera::List<BackgroundRow> &tasks, JsonObj
     row.done = t["done"] | -1;
     row.total = t["total"] | 0;
     row.calls = t["calls"] | -1;
+    row.pct = t["pct"] | -1;
+    row.took = t["took"] | -1;
+    copy(row.name, t["name"] | "");
+    copy(row.ended, t["state"] | "");
     sane(row);
     tasks.push_back(row);
   }
@@ -1600,7 +1622,7 @@ class BackgroundTile : public tessera::Tile {
       row_title_[i] = ui::label(c.parent, Font::BODY, theme::INK_SOFT);
       row_when_[i] = ui::label(c.parent, Font::BODY, theme::MUTED);
       lv_obj_set_style_text_align(row_when_[i], LV_TEXT_ALIGN_RIGHT, 0);
-      // Under each task: what is left of it.
+      // Under a task that said how far it is: the bar.
       row_track_[i] = bar_block(c.parent, theme::TRACK);
       row_fill_[i] = bar_block(row_track_[i], theme::ACCENT);
     }
@@ -1709,13 +1731,15 @@ class BackgroundTile : public tessera::Tile {
     }
 
     // A list: per task its kind, its title, and at the right when it started and, where there is room, for how long
-    // (or how many of its steps are done); under it a bar that fills with its progress, coloured by its age.
+    // (or how far it is in percent); under it, when it said how far it is, a bar that fills with it.
     hide(big_, true);
     hide(note_, true);
     const int icon_h = ui::line_height(Font::ICON_SMALL);
     const int line_h = std::max(body_h, icon_h);
     const int bar_gap = std::max(1, gap_ / 2);
-    const int row_h = line_h + bar_gap + bar_h_;
+    // No task with a bar: the lines close up. Else every row keeps the bar's place, so the lines stand evenly.
+    const bool bars = std::any_of(tasks_.begin(), tasks_.end(), has_bar);
+    const int row_h = bars ? line_h + bar_gap + bar_h_ : line_h;
     const int step = row_h + std::max(1, gap_ / 2);
     const bool roomy_row = columns_ >= 2;
     const int total = static_cast<int>(tasks_.size());
@@ -1733,7 +1757,7 @@ class BackgroundTile : public tessera::Tile {
         ui::set_text(title, tessera::format(plugin_->text("background_more"), more));
         break;
       }
-      // At the right: "14:05 · 2/5" with steps, else "14:05 · 12 min"; one column wide only "2/5" or "14:05".
+      // At the right: "14:05 · 40 %" when it said how far it is, else "14:05 · 12 min"; one column wide only the last.
       const std::string done = progress_word(plugin_, row);
       std::string when = roomy_row || done.empty() ? row.hm : "";
       if (!done.empty()) {
@@ -1757,10 +1781,12 @@ class BackgroundTile : public tessera::Tile {
       ui::set_color(at, theme::MUTED);
       lv_obj_set_size(title, std::max(1, width_ - icon_w - when_w - ui::px(6)), body_h);
       lv_obj_set_pos(title, icon_w, y + (line_h - body_h) / 2);
-      ui::set_text(title, row.title);
+      ui::set_text(title, task_title(row));
       ui::set_color(title, theme::INK_SOFT);
-      paint_bar(row_track_[shown], row_fill_[shown], icon_w, y + line_h + bar_gap, width_ - icon_w, bar_h_,
-                progress_share_pm(row, epoch), age_tone(row, epoch));
+      if (has_bar(row)) {
+        paint_bar(row_track_[shown], row_fill_[shown], icon_w, y + line_h + bar_gap, width_ - icon_w, bar_h_,
+                  progress_share_pm(row), age_tone(row, epoch));
+      }
       y += step;
       shown += 1;
     }
@@ -2089,10 +2115,19 @@ class BackgroundCard : public tessera::Card {
       lv_obj_set_pos(row_icon_[i], pad_, top + (line1_ - ui::line_height(Font::ICON_SMALL)) / 2);
       lv_obj_set_size(row_title_[i], std::max(1, inner - icon_w), ui::line_height(Font::BODY_LARGE));
       lv_obj_set_pos(row_title_[i], pad_ + icon_w, top + (line1_ - ui::line_height(Font::BODY_LARGE)) / 2);
-      ui::set_text(row_title_[i], row.title);
+      ui::set_text(row_title_[i], task_title(row));
       top += line1_;
-      // The session, since when, for how long.
-      std::string line = row.sess;
+      // An agent's state; the session, since when, for how long (an ended one: how long it took).
+      const bool agent = !std::strcmp(row.kind, "agent");
+      std::string line = agent ? agent_state(plugin_, row) : "";
+      if (row.sess[0]) {
+        if (!line.empty()) line += " · ";
+        line += row.sess;
+      }
+      if (row.ended[0] && row.took >= 0) {
+        if (!line.empty()) line += " · ";
+        line += span_word(plugin_, row.took);
+      }
       if (row.hm[0]) {
         if (!line.empty()) line += " · ";
         line += tessera::fill(plugin_->text("background_since"), "n", row.hm);
@@ -2105,14 +2140,27 @@ class BackgroundCard : public tessera::Card {
       lv_obj_set_pos(row_line_[i], pad_, top);
       ui::set_text(row_line_[i], line);
       top += line2_ + bar_gap_;
-      // How far it is (the bar fills), coloured by its age.
-      paint_bar(row_track_[i], row_fill_[i], pad_, top, inner, bar_h_, progress_share_pm(row, epoch), tone);
-      top += bar_h_ + bar_gap_;
-      // The steps and the note, or that the task reports none.
+      // How far it is, when it said so (the bar fills); else the line below moves up.
+      if (has_bar(row)) {
+        paint_bar(row_track_[i], row_fill_[i], pad_, top, inner, bar_h_, progress_share_pm(row), tone);
+        top += bar_h_ + bar_gap_;
+      } else {
+        hide(row_track_[i], true);
+      }
+      hide(row_step_[i], row.ended[0] != 0);
+      if (row.ended[0]) {
+        y += row_h_ + gap_;
+        continue;
+      }
+      // The steps, the percent and the note, or that the task reports none.
       std::string step;
       if (has_progress(row)) {
         step = tessera::fill(tessera::fill(plugin_->text("background_step"), "a", std::to_string(row.done)).c_str(), "b",
                              std::to_string(row.total));
+      }
+      if (has_bar(row)) {
+        if (!step.empty()) step += " · ";
+        step += progress_word(plugin_, row);
       }
       if (row.note[0]) {
         if (!step.empty()) step += " · ";
@@ -2623,6 +2671,10 @@ void ClaudeSessions::take_background(JsonObjectConst attributes) {
         break;
       }
     }
+  }
+  // Nor does it list the agents that ended: they stay until the integration's answer says otherwise.
+  for (const BackgroundRow &old : background_) {
+    if (old.ended[0] && fresh.size() < static_cast<size_t>(MAX_TASK_ROWS)) fresh.push_back(old);
   }
   background_.swap(fresh);
   background_valid_ = true;

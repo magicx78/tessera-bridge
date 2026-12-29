@@ -15,7 +15,7 @@ import { Bridge, type SessionBridge } from './session'
 export const BYPASS_QUESTION_GRACE_MS = 10_000
 
 /** Read by owl-leitstand, which rings on the PC only when this says Tessera cannot. */
-const ring = atom({ plugin: 'tessera-bridge', key: 'ring' } as never, null as Ring | null)
+const ring = atom({ plugin: 'tessera-bridge', key: 'ring' } as const, null as Ring | null)
 
 /**
  * tessera-bridge: this Claude session on the Tessera screens, through the tessera_claude integration in Home

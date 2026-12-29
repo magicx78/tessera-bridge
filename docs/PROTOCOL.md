@@ -91,13 +91,36 @@ most 40 rows, `title` 48 chars, ids 64; `cwd` goes up to 1024 chars and the inte
 own (256), so the two match. A board with an error or never read is not sent. The mod reads the board in its tick,
 never waiting for it before a report: a read that hangs holds up no report.
 
-`tasks` lists the session's background tasks (`kind`: shell, agent, monitor, workflow; `age` in seconds, as the clocks differ). `done`, `total` and `note` come from the step tools (`mcp__clawd-hq__step`, `mcp__savvy-progress__step`) a background agent calls in its loop, matched to the task by the Agent tool's `agentId`; a task without a report carries none of them. The mod reads them from the model's response of the agent's loop (`turn.step`, its `toolUses`), not from the tool call: a step tool is answered inside its owner plugin's own `tool.call` hook, which no hook beneath it and no PostToolUse ever hears. `calls` counts the agent's tool calls that ran so far (agents only, from 0), from the `tool.call` hook once the call returned a result without error: a call the model asked for but that was refused (permission, a hook's deny) or failed is not counted, and step reports are none. What the screen can show of an agent that reports no step, for example because its type's tool list lacks the step tool. A changed count rides on the next report (the 15 s heartbeat at the latest); a step is reported at once. A background shell or monitor an agent's loop starts is that agent's: it ends with the agent, and when a session has more than 8 tasks, a task past 24 hours goes first, then the oldest shell or monitor, then the oldest of the rest. Bounds on both sides: `age` 0..86400 (a non-finite age is 0), `total` and `done` at most 10000 (`done` <= `total`), `calls` at most 1000000; the integration reads at most the first 32 entries of `tasks`. The integration cuts `note` to 40 chars and keeps at most 8 tasks per session.
+When the app itself named the session to the leitstand (its state `self`), the block also has `"known": true` and
+`"parent"` (the session that started it, "" for a main one): `self` is then sure and nothing is guessed. The report of
+a session another one started carries `"sub": true`.
+
+With the option on, the session's agents are the ones the leitstand's cards show (its state `agents`): those at work in
+`tasks`, with `name` and `percent` (0..100, kept at 99 at most while the agent runs) beside `done`, `total` and `note`;
+those that ended in the last 30 minutes, three at most, in `ended`:
+`[ { "id", "name", "title", "state": "done|failed|stopped|over", "ago": 60, "took": 540 } ]` (`took` absent when the end
+was not heard). A key of its own, so an older integration does not take them for running ones. An agent the leitstand
+has no card of is reported as before.
+
+`tasks` lists the session's background tasks (`kind`: shell, agent, monitor, workflow; `age` in seconds, as the clocks differ). `done`, `total` and `note` come from the step tools (`mcp__clawd-hq__step`, `mcp__savvy-progress__step`) a background agent calls in its loop, matched to the task by the Agent tool's `agentId`; a task without a report carries none of them. The mod reads them from the model's response of the agent's loop (`turn.step`, its `toolUses`), not from the tool call: a step tool is answered inside its owner plugin's own `tool.call` hook, which no hook beneath it and no PostToolUse ever hears. `calls` counts the agent's tool calls that ran so far (agents only, from 0), from the `tool.call` hook once the call returned a result without error: a call the model asked for but that was refused (permission, a hook's deny) or failed is not counted, and step reports are none. What the screen can show of an agent that reports no step, for example because its type's tool list lacks the step tool. A changed count rides on the next report (the 15 s heartbeat at the latest); a step is reported at once. A background shell or monitor an agent's loop starts is that agent's: it ends with the agent, and when a session has more than 8 tasks, a task past 24 hours goes first, then the oldest shell or monitor, then the oldest of the rest. Bounds on both sides: `age` 0..86400 (a non-finite age is 0), `total` and `done` at most 10000 (`done` <= `total`), `calls` at most 1000000; the integration reads at most the first 32 entries of `tasks`. The integration cuts `note` to 40 chars and keeps at most 16 tasks per session.
 
 Reply: `{ "ok": true, "handle": "sab3", "questions": { "toolu_01…": { "status": "open|answered|cancelled|unknown",
 "by": "display|pc", "answer": { "p0": ["o1"] }, "nonce": "…", "handle": "qab7" } } }`. A report with a `seq` lower than
 the last one seen changes nothing (`"stale": true`) but is still answered as a poll; the mod's `seq` is at least its
 computer's clock in milliseconds, so a session resumed under the same id goes on above its last one. A question the session no longer
 lists is cancelled; one listed with another nonce is a new registration (new handle), the old one over.
+
+#### Who rings
+
+One device rings for a question or a permission prompt, Tessera first, and only for a main session. Every reply to a
+report has `"rings": { "question", "hint" }` (whether the house can be heard: a player that is available, `notify` not
+`none`, Chime TTS installed; for `hint` also the option for hints) and `"announced"` (whether this very report made it
+announce something). The mod keeps `{ question, hint, at, announcedAt, hintDelayMs }` in its state as `ring`
+(`tessera-bridge.ring`), `at` and `announcedAt` on this computer's clock; after a failed report `question` and `hint` are
+false. owl-leitstand (0.7.0) reads it when something is asked: it stays silent once `announcedAt` is past the moment of
+the question, and rings on the PC when `ring` says no, is older than 45 s, or no announcement came (14 s for a question,
+`hintDelayMs` + 6 s for a permission prompt). A report with `sub: true` raises its events on the bus (`sub: true` in
+them) and is never announced. With an older mod or integration on either side, both ring as before.
 
 ### `/api/tessera_claude/v1/claim`
 
@@ -121,7 +144,7 @@ Services with a response; the plugin names them under `permissions.ha_commands`.
 | `tessera_claude.get_question` | `{ "question": "qab7" }` | `{ "h", "rev", "status", "session", "name", "parts": [ { "id", "header", "text", "lines": ["…≤46 bytes"], "multi", "options": [ { "id", "label", "description" } ] } ] }` |
 | `tessera_claude.get_hint` | `{ "session": "sab5" }` | `{ "h", "name", "state", "detail" }` |
 | `tessera_claude.answer` | `{ "question": "qab7", "rev": 41, "answers": { "p0": ["o1"], "p1": ["o0", "o2"] }, "display": "kitchen" }` | `{ "accepted": true }` or `{ "accepted": false, "reason": "answered|stale|cancelled|ended|unknown|bad_answer", "by": "display|pc" }` |
-| `tessera_claude.get_background` | – | `{ "tasks": [ { "title", "kind", "session", "at", "hm", "done", "total", "note", "calls" } ] }`, newest first, at most 10; `done` -1 and `total` 0 while unknown, `note` `""` for none, `calls` -1 while unknown |
+| `tessera_claude.get_background` | – | `{ "tasks": [ { "title", "kind", "session", "at", "hm", "done", "total", "note", "calls", "name", "pct" } ] }`, newest first, then the agents that ended (`"state"`, `"took"` in seconds, -1 unknown), at most 10 rows and 2900 bytes; `name` and `pct` only when known; `done` -1 and `total` 0 while unknown, `note` `""` for none, `calls` -1 while unknown |
 | `tessera_claude.set_notify` | `{ "mode": "speech|tone|none" }` | `{ "notify": "speech|tone|none" }` (stored in the entry's options, the same value as the options form) |
 
 An answer is checked before it counts: every part answered, one option for a single choice, only option ids that
@@ -133,7 +156,7 @@ later one (a second display, a double tap, the PC) is refused with the reason.
 | Entity | State | Attributes |
 |---|---|---|
 | `sensor.claude_sessions` | sessions alive | `rev`, `event` (`question:qab7` / `hint:sab5`, changes with every new one), `event_rev`, `open`, and parallel lists of at most 12 sessions, asking ones first: `h`, `names` (≤24 chars), `states`, `ctx` (-1 unknown), `asks`, `q` (the first open question's handle, `""` for none); `active` (sessions working, asking or waiting for approval; a lost one is not), `active_since` (epoch since which the oldest of them is active without a break, 0 for none), `last_active` (epoch of the last activity, 0 for none); the limits `l5h`, `l5h_at` (epoch), `lwk`, `lwk_at`, `lx_names`, `lx`; `notify` (`speech`, `tone` or `none`, the announce mode) |
-| `sensor.claude_background` | background tasks | parallel lists, newest first, at most 10: `bg_titles`, `bg_kinds`, `bg_sess`, `bg_at` (epoch), `bg_hm` (local `HH:MM`), `bg_done` (-1 unknown), `bg_total` (0 unknown), `bg_calls` (an agent's tool calls, -1 unknown) |
+| `sensor.claude_background` | background tasks | parallel lists, newest first, at most 10: `bg_titles`, `bg_kinds`, `bg_sess`, `bg_at` (epoch), `bg_hm` (local `HH:MM`), `bg_done` (-1 unknown), `bg_total` (0 unknown), `bg_calls` (an agent's tool calls, -1 unknown), `bg_names` (an agent's name, `""` for none), `bg_pct` (-1 unknown) |
 | `sensor.claude_questions` | open questions | `questions` (handle, session, text), `event`, `event_rev` |
 | `sensor.claude_limit_5h`, `sensor.claude_limit_week` | percent used, `unknown` until reported | `resets_at`, `resets_in` |
 | `sensor.claude_5h_reset` | `1h 09m` | `resets_at` |
@@ -144,8 +167,8 @@ is its own, in the lists; there is no single `sensor.claude_context` any more (i
 
 ## Events on the bus
 
-`tessera_claude_question` (`handle`, `session`, `text`) once per new question and `tessera_claude_hint` (`handle`,
-`session`, `detail`) once per new permission hint, for automations of your own (a notification, a light). With a
+`tessera_claude_question` (`handle`, `session`, `text`, `sub`) once per new question and `tessera_claude_hint` (`handle`,
+`session`, `detail`, `sub`) once per new permission hint, for automations of your own (a notification, a light). With a
 player in the integration's options the same moments follow the `notify` mode: `speech` plays a chime and the spoken
 text through Chime TTS, `tone` the chime alone, `none` nothing (the events fire in every mode).
 

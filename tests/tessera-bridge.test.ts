@@ -6,7 +6,7 @@ import { backgroundStart, endedTasks, progressReport, shortenCommand, stoppedTas
 import { baseName, describeCall } from '../hooks/describe'
 import { readConfig } from '../hooks/ha'
 import type { Host } from '../hooks/host'
-import { LEITSTAND_ROWS, leitstandReport } from '../hooks/leitstand'
+import { LEITSTAND_ROWS, leitstandAgents, leitstandReport, leitstandSelf } from '../hooks/leitstand'
 import { toReported, toToolAnswers } from '../hooks/questions'
 import { POLL_MS, SessionBridge } from '../hooks/session'
 
@@ -1347,4 +1347,108 @@ test('a session resumed under its id goes on above the seq it reported last', ()
   expect(first).toBeGreaterThan(last)
   // Two reports in one millisecond, or a clock set back, still rise.
   expect(after.body(5).seq as number).toBeGreaterThan(first)
+})
+
+// ---- Who rings, and the leitstand's agents ----
+
+test("the app's own word on a session beats the guess from its children", () => {
+  const own = leitstandSelf({ shape: 'self-2', value: { id: 'local_z', parent: 'local_top', title: 'Z' } })
+  expect(own).toEqual({ id: 'local_z', parent: 'local_top' })
+  expect(leitstandSelf({ shape: 'self-2', value: { id: null, parent: null } })).toBe(null)
+  const report = leitstandReport(leitstandBoard(), own)
+  expect([report?.self, report?.known, report?.parent]).toEqual(['local_z', true, 'local_top'])
+})
+
+const card = (id: string, more: Record<string, unknown> = {}) => ({
+  id, name: 'Sucher', task: 'Fehler suchen', startedAt: 1_000, endedAt: 0, isTimed: true, state: 'arbeitet',
+  percent: null, done: null, total: null, doing: '', ...more,
+})
+
+test("the leitstand's cards are read as agents; what makes no sense is left out", () => {
+  const read = leitstandAgents([
+    card('a', { percent: 40, done: 2, total: 5, doing: 'Tests' }),
+    card('b', { state: 'fertig', endedAt: 61_000 }),
+    card('c', { state: 'beendet', endedAt: 61_000, isTimed: false, done: 9, total: 5 }),
+    card('d', { state: 'nonsense' }),
+    'garbage',
+  ])
+  expect(read.map(a => [a.id, a.state, a.took, a.percent, a.done])).toEqual([
+    ['a', 'work', null, 40, 2],
+    ['b', 'done', 60_000, null, null],
+    ['c', 'over', null, null, null],
+  ])
+  expect(leitstandAgents(undefined)).toEqual([])
+})
+
+/** A session on a bare host whose Home Assistant answers `reply` (null: it is down) and that keeps every `ring`. */
+function ringing(options: Record<string, string> = OPTIONS) {
+  const clock = { now: 100_000 }
+  const w = { clock, reply: {} as Record<string, unknown> | null, rings: [] as Array<Record<string, unknown>>, bodies: [] as Array<Record<string, any>>, leitstand: { board: undefined, self: undefined, agents: undefined } as Record<string, unknown> }
+  const host = {
+    ...bareHost(clock),
+    fetch: async (_: string, init: { body: string }) => {
+      w.bodies.push(JSON.parse(init.body) as Record<string, any>)
+      return w.reply ? { status: 200, ok: true, headers: {}, text: JSON.stringify({ ok: true, ...w.reply }) } : { status: 503, ok: false, headers: {}, text: '' }
+    },
+    ring: async (ring: Record<string, unknown>) => void w.rings.push(ring),
+    leitstand: async () => w.leitstand,
+  } as unknown as Host
+  return { ...w, w, host, session: new SessionBridge('i', 's', readConfig(options)) }
+}
+
+test('the ring says what Home Assistant can announce, when it did, and nothing once it is down', async () => {
+  const { w, host, session, clock } = ringing()
+  w.reply = { rings: { question: true, hint: true }, announced: false }
+  await session.report(host)
+  expect(w.rings.at(-1)).toEqual({ question: true, hint: true, at: 100_000, announcedAt: 0, hintDelayMs: 5_000 })
+  // Unchanged and fresh: not written again; after ten seconds it is, so its reader sees Home Assistant answers.
+  clock.now += 1_500
+  await session.report(host)
+  expect(w.rings.length).toBe(1)
+  clock.now += 10_000
+  await session.report(host)
+  expect(w.rings.length).toBe(2)
+  w.reply = { rings: { question: true, hint: true }, announced: true }
+  await session.report(host)
+  expect(w.rings.at(-1)?.announcedAt).toBe(clock.now)
+  w.reply = null
+  await session.report(host)
+  expect([w.rings.at(-1)?.question, w.rings.at(-1)?.hint]).toEqual([false, false])
+  // An older integration says nothing of it: the PC rings.
+  w.reply = {}
+  await session.report(host)
+  expect(w.rings.at(-1)?.question).toBe(false)
+})
+
+test('with the permission hints off, a hint is never promised', async () => {
+  const { w, host, session } = ringing({ ...OPTIONS, permissionHints: 'off' })
+  w.reply = { rings: { question: true, hint: true } }
+  await session.report(host)
+  expect([w.rings[0]?.question, w.rings[0]?.hint]).toEqual([true, false])
+})
+
+test("the leitstand's agents are told by their cards, ended ones apart; a sub-session says it is one", async () => {
+  const { w, host, session, clock } = ringing({ ...OPTIONS, leitstand: 'on' })
+  session.startTask({ id: 'a', kind: 'agent', title: 'Fehler suchen' }, clock.now)
+  session.startTask({ id: 'own', kind: 'agent', title: 'No card' }, clock.now)
+  session.countCall('a')
+  w.leitstand.self = { shape: 'self-2', value: { id: 'local_a', parent: 'local_m' } }
+  w.leitstand.agents = {
+    shape: 'agents-2',
+    value: [
+      card('a', { startedAt: 90_000, percent: 40, done: 2, total: 5, doing: 'Tests' }),
+      card('b', { state: 'fehler', startedAt: 10_000, endedAt: 70_000 }),
+    ],
+  }
+  await session.tick(host)
+  await session.tick(host)
+  const last = w.bodies.at(-1)!
+  expect(last.sub).toBe(true)
+  expect(last.tasks.map((t: { id: string }) => t.id)).toEqual(['own', 'a'])
+  expect(last.tasks[1]).toEqual({ id: 'a', kind: 'agent', name: 'Sucher', title: 'Fehler suchen', age: 10, done: 2, total: 5, percent: 40, note: 'Tests', calls: 1 })
+  expect(last.ended).toEqual([{ id: 'b', name: 'Sucher', title: 'Fehler suchen', state: 'failed', ago: 30, took: 60 }])
+  // Half an hour later the ended one is gone, as on the PC.
+  clock.now += 31 * 60_000
+  await session.report(host)
+  expect('ended' in w.bodies.at(-1)!).toBe(false)
 })

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.15
+- The background tile and card show an agent as the **owl-leitstand** mod shows it on the PC: its name and what it does, its state (at work, done, error, stopped), how long, and its progress in the same words, "2 of 5 steps · 40%". Agents that ended stay on the card for up to 30 minutes, three at most. Needs the integration 0.3.0, the tessera-bridge mod 0.3.0 with its option **owl-leitstand** on, and owl-leitstand 0.7.0.
+- A bar only where a task says how far it is. Before, a task without a report had a bar that filled with its age and looked like progress.
+
 ## 0.1.14
 - The README says what the mod sends to Home Assistant, where that text is kept, who can answer Claude's questions, how to make the access token, and which boards the plugin ran on. Worth reading once if you already use the plugin.
 - The sessions tile names the layout memory it really takes (2200 instead of 1600 bytes). Nothing to do.

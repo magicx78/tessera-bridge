@@ -1,12 +1,9 @@
 import type { AgentInfo, HttpInit, HttpResponse, SessionUsage, TimerCall } from 'claude-code'
 
+import type { Ring } from '../types'
 import type { LeitstandRead } from './leitstand'
 
-/**
- * Whether Home Assistant announces this session's questions and hints (docs/PROTOCOL.md, "Who rings"): `at` is its last
- * answer, `announcedAt` its last announcement for this session (0 for never), both on this computer's clock.
- */
-export type Ring = { question: boolean; hint: boolean; at: number; announcedAt: number; hintDelayMs: number }
+export type { Ring }
 
 /**
  * The engine as a hook bound it from its `$`, each member spelled `$.noun.event(...)` there (the engine refuses a
