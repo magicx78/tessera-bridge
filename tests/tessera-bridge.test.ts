@@ -287,6 +287,34 @@ test('a permission ask that stays open is reported as waiting for approval; the 
   expect(ha.lastReport()?.state).toBe('idle')
 })
 
+test('an approved call that runs on takes the hint down when it starts, not when it ends', { options: OPTIONS }, async ($, on) => {
+  const clock = mock.clock(on)
+  const ha = mockHa(on)
+  let finish = () => {}
+  const running = new Promise<void>(done => {
+    finish = done
+  })
+  on('tool.check', () => ({ decision: 'ask', reason: 'mode' }))
+  on('tool.run', { tool: 'Bash' }, async () => {
+    await running
+    return { result: { stdout: '', stderr: '', interrupted: false } }
+  })
+
+  await start($)
+  await $.tool.check({ tool: 'Bash', input: { command: 'esphome run screen.yaml' }, tool_use_id: 't9' })
+  await clock.advance(6_000)
+  expect(ha.lastReport()?.state).toBe('permission')
+
+  // The person allows it on the PC: the engine raises tool.run, and the command takes minutes.
+  const run = $.tool.run({ tool: 'Bash', command: 'esphome run screen.yaml', tool_use_id: 't9' })
+  await clock.advance(2_000)
+  expect(ha.lastReport()?.state).not.toBe('permission')
+  expect(ha.lastReport()?.detail ?? '').toBe('')
+
+  finish()
+  await run
+})
+
 test('an ask that settles quickly is never reported as a hint', { options: OPTIONS }, async ($, on) => {
   const clock = mock.clock(on)
   const ha = mockHa(on)
