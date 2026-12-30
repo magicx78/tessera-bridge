@@ -56,17 +56,27 @@ def format_remaining(resets_at: str | None, now: datetime) -> str:
     return f"{mins}m"
 
 
-def background_rows(registry: Registry) -> list[dict[str, Any]]:
+class Epochs:
+    """The registry's times (on the monotonic clock) as epoch seconds. A time keeps the second it was given first: the two
+    clocks are read a moment apart and drift, so a time near a full second would flip between two values."""
+
+    def __init__(self) -> None:
+        self._known: dict[float, int] = {}
+
+    def of(self, times: list[float]) -> list[int]:
+        offset = time.time() - time.monotonic()
+        self._known = {t: self._known.get(t, int(t + offset)) for t in times}
+        return [self._known[t] for t in times]
+
+
+def background_rows(registry: Registry, epochs: Epochs | None = None) -> list[dict[str, Any]]:
     """The background tasks the sensor and the get_background service show: the newest BACKGROUND_LIMIT, each with its
     start as epoch seconds (`at`) and as the clock in the house reads it (`hm`), and its progress (`done` of `total`,
     -1 and 0 while unknown; `note`, empty for none) and an agent's tool calls so far (`calls`, -1 while unknown: what
     the screen shows of an agent that reports no step)."""
-    now = time.monotonic()
-    # The registry runs on the monotonic clock; the screen counts in epoch seconds.
-    wall = time.time()
+    tasks = registry.background(time.monotonic())[:BACKGROUND_LIMIT]
     rows = []
-    for row in registry.background(now)[:BACKGROUND_LIMIT]:
-        at = int(wall - (now - row["started"]))
+    for row, at in zip(tasks, (epochs or Epochs()).of([task["started"] for task in tasks])):
         rows.append(
             {
                 "title": row["title"],
@@ -172,13 +182,14 @@ class SessionsSensor(ClaudeSensor):
 
     _attr_icon = "mdi:robot"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    # The registry's revision moves with every report, the times with every activity and `event_rev` with every event:
-    # nothing worth a row in the recorder. The live state keeps them.
+    # Not worth a place in the recorder; the live state keeps them. A state that differs only in one of these is a row
+    # all the same, so none of them may move with every report (Registry._moved).
     _unrecorded_attributes = frozenset({"rev", "event_rev", "active_since", "last_active"})
 
     def __init__(self, registry: Registry, announcer: Announcer) -> None:
         super().__init__(registry, "claude_sessions", "Claude Sessions")
         self.announcer = announcer
+        self._epochs = Epochs()
 
     @property
     def native_value(self) -> int:
@@ -190,9 +201,8 @@ class SessionsSensor(ClaudeSensor):
         snap = self.registry.snapshot(now)
         snap.pop("count", None)
         # The registry runs on the monotonic clock; the screen counts in epoch seconds.
-        wall = time.time()
-        for key in ("active_since", "last_active"):
-            snap[key] = int(wall - (now - snap[key])) if snap[key] else 0
+        for key, at in zip(("active_since", "last_active"), self._epochs.of([snap["active_since"], snap["last_active"]])):
+            snap[key] = at if snap[key] else 0
         kinds = self.limits().get("kinds", {})
         five = kinds.get("five_hour", {})
         week = kinds.get("seven_day", {})
@@ -225,12 +235,11 @@ class QuestionsSensor(ClaudeSensor):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        now = time.monotonic()
         rows = []
         for session in self.registry.sessions.values():
             for question in self.registry.open_questions(session):
                 rows.append({"question": question.handle, "session": session.name, "text": question.parts[0]["text"]})
-        return {"questions": rows, "event": self.registry.event, "event_rev": self.registry.event_rev, "now": int(now)}
+        return {"questions": rows, "event": self.registry.event, "event_rev": self.registry.event_rev}
 
 
 class LimitSensor(ClaudeSensor):
@@ -315,6 +324,7 @@ class BackgroundSensor(ClaudeSensor):
 
     def __init__(self, registry: Registry) -> None:
         super().__init__(registry, "claude_background", "Claude Background")
+        self._epochs = Epochs()
 
     @property
     def native_value(self) -> int:
@@ -322,7 +332,7 @@ class BackgroundSensor(ClaudeSensor):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        rows = background_rows(self.registry)
+        rows = background_rows(self.registry, self._epochs)
         return {
             "bg_titles": [row["title"] for row in rows],
             "bg_kinds": [row["kind"] for row in rows],

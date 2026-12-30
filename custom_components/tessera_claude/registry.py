@@ -24,6 +24,9 @@ from typing import Any, Callable
 LOST_AFTER = 45.0
 # ... and gone from the list after this long without a word.
 FORGET_AFTER = 10 * 60.0
+# The counter `rev` moves with news, and at the latest after this long while reports come: a card whose question to Home
+# Assistant got lost asks again with it.
+REV_REFRESH = 60.0
 # An ended session stays in the list this long, as "ended".
 KEEP_ENDED = 60.0
 # How many sessions the sensor's lists carry (the display pages through them).
@@ -376,6 +379,9 @@ class Registry:
         # The kinds of event the report being taken raised (`report`).
         self._raised: list[str] = []
         self.rev = 0
+        # What everyone could see when `rev` moved last, and when that was (`_moved`).
+        self._shown: Any = None
+        self._rev_at = 0.0
         self.event_rev = 0
         self.event = ""
         self._listeners: list[Callable[[], None]] = []
@@ -395,9 +401,39 @@ class Registry:
         return unlisten
 
     def _changed(self) -> None:
+        """Something certainly changed."""
         self.rev += 1
+        self._tell()
+
+    def _tell(self) -> None:
         for callback in list(self._listeners):
             callback()
+
+    def _moved(self, now: float) -> bool:
+        """Moves `rev` when a sensor, a card or a popup has something new to show, or REV_REFRESH after it moved last.
+        A session reports every few seconds, mostly the same again, and Home Assistant's recorder writes a row for every
+        state that differs, also when only an unrecorded attribute like `rev` did."""
+        shown = self._visible(now)
+        if shown == self._shown and now - self._rev_at < REV_REFRESH:
+            return False
+        self._shown = shown
+        self._rev_at = now
+        self.rev += 1
+        return True
+
+    def _visible(self, now: float) -> tuple:
+        """All the services and sensors say, without what moves by itself (`rev`, a time counted from now)."""
+        snapshot = self.snapshot(now)
+        del snapshot["rev"]
+        return (
+            snapshot,
+            self.overview(now)["sessions"],
+            self.limits_summary(now).get("kinds"),
+            {q.handle: (q.status, q.by) for q in self.questions.values()},
+            self.background(now),
+            {agent["id"]: {k: v for k, v in agent.items() if k != "ended"} for agent in self.finished(now)},
+            self.roadmaps(now),
+        )
 
     def _event(self, kind: str, **data: Any) -> None:
         self.event_rev += 1
@@ -459,7 +495,9 @@ class Registry:
         session.roadmap = _roadmap_of(body.get("roadmap"))
         session.board = _board_of(body.get("leitstand"))
         self._sync_questions(session, body, now)
-        self._changed()
+        self._moved(now)
+        # The listeners hear of every report: the sensors also read the clock, and a state that is the same is not written.
+        self._tell()
         reply = {"ok": True, "handle": session.handle, "questions": self._statuses(session, body)}
         # What this report raised, for the sound to say whether it announces it (api.py).
         return {**reply, "raised": self._raised} if self._raised and not session.sub else reply
@@ -621,8 +659,8 @@ class Registry:
     # ---- Time ----
 
     def prune(self, now: float) -> bool:
-        """Forgets sessions long gone and their questions; returns whether anything changed."""
-        changed = False
+        """Forgets sessions long gone and their questions; returns whether anything changed, a session that went quiet
+        included."""
         for key, session in list(self.sessions.items()):
             gone = (session.ended and now - session.ended_at > KEEP_ENDED) or (
                 not session.ended and now - session.last_seen > FORGET_AFTER
@@ -633,14 +671,16 @@ class Registry:
                 for qkey, question in list(self.questions.items()):
                     if question.session_key == key:
                         del self.questions[qkey]
-                changed = True
         # Settled questions of living sessions go after a while too.
         for qkey, question in list(self.questions.items()):
             if question.status != "open" and now - question.created > FORGET_AFTER:
                 del self.questions[qkey]
-        if changed:
-            self._changed()
-        return changed
+        # Without reports nothing asks for the refresh: only news counts here.
+        if self._shown is None or self._visible(now) == self._shown:
+            return False
+        self._moved(now)
+        self._tell()
+        return True
 
     # ---- What the display asks ----
 

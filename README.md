@@ -5,7 +5,7 @@
 **Alle laufenden Claude-Code-Sessions auf den Tessera-Touchscreens in Home Assistant – und Claudes Fragen direkt am Screen beantworten.**
 
 ![Mod](https://img.shields.io/badge/Mod-0.4.1-7c3aed)
-![Integration](https://img.shields.io/badge/Integration-0.5.1-41bdf5)
+![Integration](https://img.shields.io/badge/Integration-0.5.2-41bdf5)
 ![Tessera--Plugin](https://img.shields.io/badge/Tessera--Plugin-0.1.16-f59e0b)
 ![HACS](https://img.shields.io/badge/HACS-Custom-41bdf5)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-green)
@@ -96,7 +96,7 @@ Unter **Optionen** gibt es ab Integration 0.2.8 außerdem **Erlaubte Nutzer** (`
 
 Ab Integration 0.5.0 und Plugin 0.1.18 gibt es dort auch **Bildschirme, die antworten dürfen** (`answer_displays`). Bleibt die Liste leer, darf jeder Screen Claudes Fragen beantworten, wie bisher. Steht dort ein Screen (mit seinem ESPHome-Gerätenamen; die Screens, die sich seit dem Start gemeldet haben, werden angeboten), dürfen nur die gelisteten antworten. Alle anderen zeigen die Frage und ihre Optionen weiter an, mit „Antwort nur am PC“ statt der Senden-Taste, und Home Assistant weist ihre Antwort ab. Am Screen selbst lässt sich das nicht umstellen. Ein Screen mit Plugin 0.1.17 oder älter nennt keinen Namen und darf bei gefüllter Liste nicht antworten.
 
-Ab Integration 0.2.9 schreibt der Recorder `last_active`, `active_since` und `event_rev` von `sensor.claude_sessions` nicht mehr mit (der Screen liest sie weiter live). Eine Meldung des Mods trägt höchstens acht Fragen und acht Limit-Fenster.
+Ab Integration 0.2.9 schreibt der Recorder `last_active`, `active_since` und `event_rev` von `sensor.claude_sessions` nicht mehr mit (der Screen liest sie weiter live). Eine Meldung des Mods trägt höchstens acht Fragen und acht Limit-Fenster. Ab Integration 0.5.2 ändert eine Meldung ohne Neuigkeit keinen Sensor mehr. Vorher legte Home Assistant für jede Meldung jeder Session eine Zeile in der Datenbank an.
 
 Danach in deinem Home-Assistant-Profil unter **Sicherheit** ein langlebiges Zugriffstoken für den Mod anlegen.
 

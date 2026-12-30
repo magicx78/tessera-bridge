@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -372,6 +373,28 @@ async def test_the_activity_times_stay_out_of_the_recorder_but_reach_the_screen(
     # Unrecorded is not hidden: the live state the screen reads still carries them.
     assert moving <= set(sessions.attributes)
     assert sessions.attributes["last_active"] > 0 and sessions.attributes["active_since"] > 0
+
+
+async def test_a_report_with_nothing_new_writes_no_state(hass, hass_client):
+    """Each state that differs is a row in the recorder's database, also when only an unrecorded attribute did."""
+    await setup_entry(hass)
+    client = await hass_client()
+    same = {"state": "working", "context": {"percent": 11}, "questions": [question("toolu_1")]}
+    task = {"id": "t1", "kind": "shell", "title": "Build", "age": 0}
+    await post_report(client, seq=1, **same, tasks=[task])
+    await hass.async_block_till_done()
+    changes = []
+    hass.bus.async_listen("state_changed", lambda event: changes.append(event.data["entity_id"]))
+    for seq in range(2, 7):
+        await asyncio.sleep(0.3)  # over a second in all: a value in seconds of the clock would show
+        await post_report(client, seq=seq, **same, tasks=[task])
+        await hass.async_block_till_done()
+    assert [entity for entity in changes if entity.startswith("sensor.claude_")] == []
+    # Something new still reaches every sensor.
+    await post_report(client, seq=9, **{**same, "context": {"percent": 12}}, tasks=[task])
+    await hass.async_block_till_done()
+    assert "sensor.claude_sessions" in changes
+    assert hass.states.get("sensor.claude_sessions").attributes["ctx"] == [12]
 
 
 async def test_a_lone_surrogate_in_a_report_is_no_server_error(hass, hass_client):
