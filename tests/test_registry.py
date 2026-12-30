@@ -316,9 +316,88 @@ def test_a_report_that_says_nothing_new_changes_nothing_a_tile_reads(tile, state
     before = r.snapshot(10)
     r.report(report("pc1", "a", 2, "A", state, questions), now=25)
     after = r.snapshot(25)
-    # The cards and the popup follow the counter on their own (plugin.yaml), so it still has to move.
-    assert after["rev"] > before["rev"]
+    # The cards and the popup ask again when the counter moves (plugin.yaml): with nothing new it stands.
+    assert after["rev"] == before["rev"]
     assert {k: after[k] for k in listed if k in after} == {k: before[k] for k in listed if k in before}
+
+
+def full_report(seq: int, **more):
+    """A working session with everything a report can carry."""
+    return report(
+        "pc1", "a", seq, "A", "working", [question("toolu_1")],
+        **{
+            "detail": "npm test",
+            "context": {"percent": 11},
+            "limits": [{"kind": "five_hour", "percent": 44, "resets_at": "2099-01-01T00:00:00Z"}],
+            "tasks": [{"id": "t1", "kind": "agent", "title": "Build", "age": seq * 15, "done": 1, "total": 5, "note": "first", "calls": 3}],
+            "ended": [{"id": "e1", "title": "Look", "state": "done", "ago": seq * 15, "took": 9}],
+            "roadmap": {"title": "A", "done": 1, "total": 4, "running": ["one"], "next": ["two"]},
+            **more,
+        },
+    )
+
+
+def test_the_counter_stands_while_every_report_says_the_same():
+    """Home Assistant writes a row for every state that differs, also when only an unrecorded attribute did: 23 idle
+    sessions made more than one a second with a counter that moved with each report."""
+    r = Registry()
+    r.report(full_report(1), now=15)
+    rev = r.rev
+    for seq in range(2, 5):
+        r.report(full_report(seq), now=seq * 15)
+        r.prune(now=seq * 15 + 5)
+    assert r.rev == rev
+
+
+@pytest.mark.parametrize(
+    "news",
+    [
+        {"state": "permission"},
+        {"detail": "npm run build"},
+        {"name": "B"},
+        {"instance_name": "Laptop"},
+        {"context": {"percent": 12}},
+        {"limits": [{"kind": "five_hour", "percent": 45, "resets_at": "2099-01-01T00:00:00Z"}]},
+        {"questions": []},
+        {"tasks": [{"id": "t1", "kind": "agent", "title": "Build", "age": 30, "done": 1, "total": 5, "note": "second", "calls": 3}]},
+        {"tasks": [{"id": "t1", "kind": "agent", "title": "Build", "age": 30, "done": 1, "total": 5, "note": "first", "calls": 4}]},
+        {"ended": []},
+        {"roadmap": {"title": "A", "done": 2, "total": 4, "running": ["two"], "next": []}},
+    ],
+    ids=lambda news: next(iter(news)),
+)
+def test_the_counter_moves_with_everything_a_card_can_show(news):
+    r = Registry()
+    r.report(full_report(1), now=15)
+    rev = r.rev
+    r.report({**full_report(2), **news}, now=30)
+    assert r.rev == rev + 1
+
+
+def test_the_counter_moves_when_a_session_goes_quiet_or_a_question_is_answered():
+    r = Registry()
+    reply = r.report(full_report(1), now=15)
+    handle = reply["questions"]["toolu_1"]["handle"]
+    rev = r.rev
+    assert r.question(handle)["rev"] == rev
+    assert r.answer(handle, rev, {"p0": ["o0"]}) == {"accepted": True}
+    assert r.rev > rev
+    rev = r.rev
+    # No report says so: the prune finds the session lost, once.
+    assert r.prune(now=15 + LOST_AFTER + 1) is True
+    assert r.rev == rev + 1
+    assert r.prune(now=15 + LOST_AFTER + 11) is False
+    assert r.rev == rev + 1
+
+
+def test_the_counter_moves_once_a_minute_all_the_same():
+    """A card whose question to Home Assistant got lost asks again with the counter; it must not wait for news."""
+    r = Registry()
+    r.report(full_report(1), now=15)
+    rev = r.rev
+    for seq in range(2, 22):  # five minutes
+        r.report(full_report(seq), now=seq * 15)
+    assert rev + 4 <= r.rev <= rev + 5
 
 
 def test_a_lost_or_ended_session_is_not_active_and_the_last_activity_outlives_it():
