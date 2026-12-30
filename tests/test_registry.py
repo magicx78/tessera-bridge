@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -276,11 +277,13 @@ def test_active_since_is_the_oldest_unbroken_activity_and_last_active_stays_afte
     assert snap["q"][snap["names"].index("B")] == ""
     r.report(report("pc1", "a", 4, "A", "permission"), now=50)
     snap = r.snapshot(50)
-    assert snap["active"] == 2 and snap["active_since"] == 20 and snap["last_active"] == 50
+    assert snap["active"] == 2 and snap["active_since"] == 20
+    # While they work, `last_active` is the newest start (B's), not the newest report: it does not move on its own.
+    assert snap["last_active"] == 30
     # A goes idle at 60: B's start stands.
     r.report(report("pc1", "a", 5, "A", "idle"), now=60)
     snap = r.snapshot(60)
-    assert snap["active"] == 1 and snap["active_since"] == 30
+    assert snap["active"] == 1 and snap["active_since"] == 30 and snap["last_active"] == 60
     # B goes idle at 70: nothing is active, the last activity was at 70.
     r.report(report("pc1", "b", 2, "B", "idle"), now=70)
     snap = r.snapshot(80)
@@ -288,6 +291,34 @@ def test_active_since_is_the_oldest_unbroken_activity_and_last_active_stays_afte
     # A works again: a new start, not the old one.
     r.report(report("pc1", "a", 6, "A", "working"), now=90)
     assert r.snapshot(90)["active_since"] == 90
+
+
+def tile_attributes() -> dict[str, list[str]]:
+    """What each tile of the plugin reads of its sensor, from the manifest. Without a YAML library: CI has none."""
+    text = (Path(__file__).resolve().parents[1] / "tessera-plugin" / "claude_sessions" / "tessera-plugin.yaml").read_text(encoding="utf-8")
+    tiles = text.split("\ntiles:\n", 1)[1].split("\ncards:\n", 1)[0]
+    found = {}
+    for part in re.split(r"\n  - id: ", "\n" + tiles)[1:]:
+        listed = re.search(r"\n    attributes: \[([^\]]*)\]", part)
+        found[part.split("\n", 1)[0].strip()] = [word.strip() for word in listed.group(1).split(",")]
+    return found
+
+
+@pytest.mark.parametrize("tile", ["overview", "activity"])
+@pytest.mark.parametrize("state", ["idle", "working", "asking", "permission"])
+def test_a_report_that_says_nothing_new_changes_nothing_a_tile_reads(tile, state):
+    """Tessera sends a tile again when an attribute it lists changed, each time as an action call Home Assistant's
+    recorder keeps. Every session reports at least every 15 s, so a counter in the list meant about 50 000 a day."""
+    listed = tile_attributes()[tile]
+    r = Registry()
+    questions = [question("toolu_1")] if state == "asking" else []
+    r.report(report("pc1", "a", 1, "A", state, questions), now=10)
+    before = r.snapshot(10)
+    r.report(report("pc1", "a", 2, "A", state, questions), now=25)
+    after = r.snapshot(25)
+    # The cards and the popup follow the counter on their own (plugin.yaml), so it still has to move.
+    assert after["rev"] > before["rev"]
+    assert {k: after[k] for k in listed if k in after} == {k: before[k] for k in listed if k in before}
 
 
 def test_a_lost_or_ended_session_is_not_active_and_the_last_activity_outlives_it():

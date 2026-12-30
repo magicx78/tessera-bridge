@@ -168,13 +168,17 @@ screen in a shared room from answering, it does not prove who called (that is `a
 
 | Entity | State | Attributes |
 |---|---|---|
-| `sensor.claude_sessions` | sessions alive | `rev`, `event` (`question:qab7` / `hint:sab5`, changes with every new one), `event_rev`, `open`, and parallel lists of at most 12 sessions, asking ones first: `h`, `names` (≤24 chars), `states`, `ctx` (-1 unknown), `asks`, `q` (the first open question's handle, `""` for none); `active` (sessions working, asking or waiting for approval; a lost one is not), `active_since` (epoch since which the oldest of them is active without a break, 0 for none), `last_active` (epoch of the last activity, 0 for none); the limits `l5h`, `l5h_at` (epoch), `lwk`, `lwk_at`, `lx_names`, `lx`; `notify` (`speech`, `tone` or `none`, the announce mode) |
+| `sensor.claude_sessions` | sessions alive | `rev` (moves with every report; no tile may list it, see below), `event` (`question:qab7` / `hint:sab5`, changes with every new one), `event_rev`, `open`, and parallel lists of at most 12 sessions, asking ones first: `h`, `names` (≤24 chars), `states`, `ctx` (-1 unknown), `asks`, `q` (the first open question's handle, `""` for none); `active` (sessions working, asking or waiting for approval; a lost one is not), `active_since` (epoch since which the oldest of them is active without a break, 0 for none), `last_active` (epoch of the last activity, 0 for none; from 0.5.1 a session at work counts with its start, so it stands still between two reports); the limits `l5h`, `l5h_at` (epoch), `lwk`, `lwk_at`, `lx_names`, `lx`; `notify` (`speech`, `tone` or `none`, the announce mode) |
 | `sensor.claude_background` | background tasks | parallel lists, newest first, at most 10: `bg_titles`, `bg_kinds`, `bg_sess`, `bg_at` (epoch), `bg_hm` (local `HH:MM`), `bg_done` (-1 unknown), `bg_total` (0 unknown), `bg_calls` (an agent's tool calls, -1 unknown), `bg_names` (an agent's name, `""` for none), `bg_pct` (-1 unknown) |
 | `sensor.claude_roadmap` | projects with a roadmap | parallel lists, at most 6 projects, those at work first: `rm_names`, `rm_done`, `rm_total`, `rm_run` (how many of the stages below are at work), `rm_s1` … `rm_s5` (the stages ahead, those at work first, `""` for none, cut to 36 chars). Unrecorded |
 | `sensor.claude_questions` | open questions | `questions` (handle, session, text), `event`, `event_rev` |
 | `sensor.claude_limit_5h`, `sensor.claude_limit_week` | percent used, `unknown` until reported | `resets_at`, `resets_in` |
 | `sensor.claude_5h_reset` | `1h 09m` | `resets_at` |
 | `sensor.claude_limits` | other windows | one attribute per kind (a model's weekly window) |
+
+Tessera sends a tile again when an attribute in its `attributes` list (tessera-plugin.yaml) changed, each time as an
+action call that Home Assistant's recorder keeps. So a tile lists nothing that moves with every report; `rev` reaches the
+screen on its own (plugin.yaml), for the cards and the popup.
 
 The limits are the account's, from the computer that reported last; never summed over sessions. A session's context
 is its own, in the lists; there is no single `sensor.claude_context` any more (it could only ever show one session).

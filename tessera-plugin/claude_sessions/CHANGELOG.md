@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.19
+- The tiles "Claude sessions" and "Claude active" are sent to the screen only when something they show changed. Before, a counter inside made Tessera send them again about every five seconds, day and night, and Home Assistant's database kept each of these calls: about 50 000 a day on a screen with three of these tiles. Update the integration to 0.5.1 too, or "Claude active" is still sent again while a session works.
+- "Claude active" beside "Claude sessions" on the same page keeps its number and its time; the other tile's data could put it to rest. Update your screens to get this.
+
 ## 0.1.18
 - A screen can show Claude's questions without answering them. In Home Assistant, the integration's options have a new list **Screens that may answer** (integration 0.5.0): leave it empty and every screen answers as before; name screens there and only those answer. A screen that is not listed still shows the question and its options, with "Answer on the PC" in place of the send key, and the popup says "Tap to read". Home Assistant refuses its answer, so the list cannot be changed on the glass.
 - The screen now tells the integration its name (its ESPHome device name) with a question it reads and an answer it sends. Nothing else changes; with an empty list the name is not used.

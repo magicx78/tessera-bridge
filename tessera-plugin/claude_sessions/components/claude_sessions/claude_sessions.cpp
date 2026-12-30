@@ -236,13 +236,20 @@ void ClaudeSessions::take_tile_data(JsonObjectConst data) {
   o.lwk = a["lwk"] | -1;
   o.l5h_at = a["l5h_at"] | 0u;
   o.lwk_at = a["lwk_at"] | 0u;
-  o.active = a["active"] | 0;
-  o.active_since = a["active_since"] | 0u;
-  o.last_active = a["last_active"] | 0u;
+  // Only the activity tile's data carries the activity. The overview tile's says it by its rows alone: its message must
+  // not put the tile beside it to rest.
+  if (!a["active"].isNull()) {
+    o.active = a["active"] | 0;
+    o.active_since = a["active_since"] | 0u;
+    o.last_active = a["last_active"] | 0u;
+  } else {
+    o.active = static_cast<int>(
+        std::count_if(o.rows.begin(), o.rows.end(), [](const SessionRow &r) { return is_active(r.state); }));
+  }
   o.valid = true;
   o.at = tessera::epoch();
-  ESP_LOGD(TAG, "Tile data: %d sessions, %d open, rev %d, limits 5h %d%% week %d%%", o.count, o.open,
-           (int) (a["rev"] | 0), o.l5h, o.lwk);
+  ESP_LOGD(TAG, "Tile data: %d sessions, %d open, %d active, limits 5h %d%% week %d%%", o.count, o.open, o.active,
+           o.l5h, o.lwk);
 }
 
 static void parse_overview(Overview &o, JsonObjectConst result) {

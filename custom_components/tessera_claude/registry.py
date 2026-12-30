@@ -907,7 +907,12 @@ class Registry:
         open_total = sum(1 for q in self.questions.values() if q.status == "open" and q.session_key in self.sessions)
         # A lost session is not active, whatever it said last: its start does not count, its last word does.
         active = [s for s in self.sessions.values() if s.shown_state(now) in ACTIVE_STATES and s.active_since]
-        last_active = max([self._last_active, *(s.last_active for s in self.sessions.values())])
+        # An active session counts with its start, not its newest report: a time that moves with every report would send
+        # the activity tile again each time, and the screen shows it only at rest.
+        at_work = {s.key for s in active}
+        last_active = max(
+            [self._last_active, *(s.active_since if s.key in at_work else s.last_active for s in self.sessions.values())]
+        )
         return {
             "rev": self.rev,
             "event_rev": self.event_rev,
