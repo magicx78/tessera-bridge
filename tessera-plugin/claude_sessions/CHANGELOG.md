@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.18
+- A screen can show Claude's questions without answering them. In Home Assistant, the integration's options have a new list **Screens that may answer** (integration 0.5.0): leave it empty and every screen answers as before; name screens there and only those answer. A screen that is not listed still shows the question and its options, with "Answer on the PC" in place of the send key, and the popup says "Tap to read". Home Assistant refuses its answer, so the list cannot be changed on the glass.
+- The screen now tells the integration its name (its ESPHome device name) with a question it reads and an answer it sends. Nothing else changes; with an empty list the name is not used.
+- With a list set, a screen still on plugin 0.1.17 or older names nobody and cannot answer: update its firmware.
+
 ## 0.1.17
 - A new tile "Claude roadmap" (1x1 to 3x3): how far each project is, with a bar ("4 of 8 · 50%"), the stage at work and the ones that come next, as the **owl-leitstand** mod shows it on the PC. The stages come from `docs/roadmap.json` in the project's folder; a project shows while one of its sessions runs. Needs the integration 0.4.0, the tessera-bridge mod 0.4.0 with its option **owl-leitstand** on, and owl-leitstand 0.8.0.
 - To use it: place the tile in the layout editor and choose `sensor.claude_roadmap`. The other tiles stay as they were.

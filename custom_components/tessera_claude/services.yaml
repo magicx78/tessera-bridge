@@ -6,6 +6,11 @@ get_question:
       example: q7
       selector:
         text:
+    display:
+      required: false
+      example: kitchen
+      selector:
+        text:
 get_hint:
   fields:
     session:

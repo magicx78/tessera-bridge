@@ -5,7 +5,7 @@
 **Alle laufenden Claude-Code-Sessions auf den Tessera-Touchscreens in Home Assistant – und Claudes Fragen direkt am Screen beantworten.**
 
 ![Mod](https://img.shields.io/badge/Mod-0.4.1-7c3aed)
-![Integration](https://img.shields.io/badge/Integration-0.4.0-41bdf5)
+![Integration](https://img.shields.io/badge/Integration-0.5.0-41bdf5)
 ![Tessera--Plugin](https://img.shields.io/badge/Tessera--Plugin-0.1.16-f59e0b)
 ![HACS](https://img.shields.io/badge/HACS-Custom-41bdf5)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-green)
@@ -93,6 +93,8 @@ Alle Felder im Formular sind optional:
 Später lässt sich das alles unter **Optionen** ändern.
 
 Unter **Optionen** gibt es ab Integration 0.2.8 außerdem **Erlaubte Nutzer** (`allowed_users`). Bleibt die Liste leer, darf jeder HA-Nutzer die Dienste und die HTTP-API aufrufen, wie bisher. Steht dort jemand, dürfen nur diese Nutzer und Administratoren. Aufrufe ohne Nutzer (Automationen, Skripte, Geräte-Aktionen) dürfen dann ab Integration 0.2.9 nur noch lesen: `answer` und `set_notify` werden abgewiesen. Bei leerer Liste ändert sich nichts. Jeder Aufrufer wird einmal ins Log geschrieben („Caller of tessera_claude: …“), so lassen sich die Nutzer des Screens und des Mods ablesen, bevor man die Liste füllt. Steht für die Antworten des Screens dort nur „Call without a user“, würde eine gefüllte Liste sie abweisen. Wer abgewiesen wird, steht einmal als Warnung im Log.
+
+Ab Integration 0.5.0 und Plugin 0.1.18 gibt es dort auch **Bildschirme, die antworten dürfen** (`answer_displays`). Bleibt die Liste leer, darf jeder Screen Claudes Fragen beantworten, wie bisher. Steht dort ein Screen (mit seinem ESPHome-Gerätenamen; die Screens, die sich seit dem Start gemeldet haben, werden angeboten), dürfen nur die gelisteten antworten. Alle anderen zeigen die Frage und ihre Optionen weiter an, mit „Antwort nur am PC“ statt der Senden-Taste, und Home Assistant weist ihre Antwort ab. Am Screen selbst lässt sich das nicht umstellen. Ein Screen mit Plugin 0.1.17 oder älter nennt keinen Namen und darf bei gefüllter Liste nicht antworten.
 
 Ab Integration 0.2.9 schreibt der Recorder `last_active`, `active_since` und `event_rev` von `sensor.claude_sessions` nicht mehr mit (der Screen liest sie weiter live). Eine Meldung des Mods trägt höchstens acht Fragen und acht Limit-Fenster.
 

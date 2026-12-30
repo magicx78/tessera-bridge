@@ -27,7 +27,8 @@
           "language": "Sprache",
           "notify": "Ansage bei Frage oder Hinweis",
           "hints": "Freigabe-Anfragen ansagen",
-          "allowed_users": "Nutzer, die die Dienste und die API aufrufen dürfen (leer: alle; Administratoren gehen immer durch; Aufrufe ohne Nutzer, etwa aus Automationen, dürfen dann nur lesen, nie antworten oder die Ansage ändern)"
+          "allowed_users": "Nutzer, die die Dienste und die API aufrufen dürfen (leer: alle; Administratoren gehen immer durch; Aufrufe ohne Nutzer, etwa aus Automationen, dürfen dann nur lesen, nie antworten oder die Ansage ändern)",
+          "answer_displays": "Bildschirme, die eine Frage beantworten dürfen, nach ihrem ESPHome-Gerätenamen (leer: alle; ein Bildschirm, der nicht in der Liste steht, zeigt die Frage, kann sie aber nicht beantworten; braucht das Plugin 0.1.18 auf den Bildschirmen)"
         }
       }
     }

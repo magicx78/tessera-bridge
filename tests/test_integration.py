@@ -645,3 +645,56 @@ async def test_a_roadmap_reaches_its_sensor(hass, hass_client):
     assert state.attributes["rm_names"] == ["Leitstand"]
     assert (state.attributes["rm_done"], state.attributes["rm_total"], state.attributes["rm_run"]) == ([2], [5], [1])
     assert [state.attributes[f"rm_s{i}"] for i in range(1, 6)] == [["Fahrplan"], ["Clawd"], [""], [""], [""]]
+
+
+# ---- Which screens may answer (the option `answer_displays`) ----
+
+
+async def ask_one(hass, hass_client):
+    client = await hass_client()
+    r = await client.post("/api/tessera_claude/v1/report", json={"instance": "pc1", "session": "a", "seq": 1, "name": "Garden", "state": "asking", "questions": [question("toolu_1")]})
+    return (await r.json())["questions"]["toolu_1"]["handle"]
+
+
+async def call(hass, service, **data):
+    return await hass.services.async_call(DOMAIN, service, data, blocking=True, return_response=True)
+
+
+async def test_without_a_list_every_screen_may_answer(hass, hass_client):
+    await setup_entry(hass)
+    handle = await ask_one(hass, hass_client)
+    assert (await call(hass, "get_question", question=handle))["answerable"] is True
+    assert (await call(hass, "get_question", question=handle, display="hall"))["answerable"] is True
+    assert (await call(hass, "answer", question=handle, answers={"p0": ["o0"]}))["accepted"] is True
+
+
+async def test_a_screen_not_on_the_list_only_shows(hass, hass_client):
+    await setup_entry(hass, {"answer_displays": ["Office "]})
+    handle = await ask_one(hass, hass_client)
+    assert (await call(hass, "get_question", question=handle, display="hall"))["answerable"] is False
+    assert (await call(hass, "get_question", question=handle, display="office"))["answerable"] is True
+    # A screen with an older plugin names nobody: it may not answer once a list is set.
+    assert (await call(hass, "get_question", question=handle))["answerable"] is False
+    for display in ("hall", ""):
+        refused = await call(hass, "answer", question=handle, answers={"p0": ["o0"]}, display=display)
+        assert refused == {"accepted": False, "reason": "view_only"}
+    assert (await call(hass, "get_question", question=handle))["status"] == "open"
+    assert (await call(hass, "answer", question=handle, answers={"p0": ["o1"]}, display="OFFICE"))["accepted"] is True
+
+
+async def test_the_options_form_offers_the_screens_seen_and_keeps_the_list(hass, hass_client):
+    entry = await setup_entry(hass, {"answer_displays": ["office", "gone"]})
+    handle = await ask_one(hass, hass_client)
+    await call(hass, "get_question", question=handle, display="Hall-Screen")
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    keys = {str(key): key for key in form["data_schema"].schema}
+    assert keys["answer_displays"].description["suggested_value"] == ["office", "gone"]
+    config = form["data_schema"].schema[keys["answer_displays"]].config
+    assert {o["value"] for o in config["options"]} == {"office", "gone", "hall-screen"}
+    assert config["custom_value"] is True and config["multiple"] is True
+    done = await hass.config_entries.options.async_configure(form["flow_id"], {"answer_displays": ["hall-screen"]})
+    assert done["type"] == "create_entry" and entry.options["answer_displays"] == ["hall-screen"]
+    # The frontend leaves out a field that was emptied: that means "every screen", not the old list.
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(form["flow_id"], {})
+    assert entry.options["answer_displays"] == []

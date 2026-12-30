@@ -14,7 +14,7 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_ALLOWED_USERS, DOMAIN
+from .const import CONF_ALLOWED_USERS, CONF_ANSWER_DISPLAYS, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,6 +28,42 @@ def _log_state(hass: HomeAssistant) -> dict:
     return hass.data.setdefault(
         f"{DOMAIN}_access_log", {"seen": set(), "denied": set(), "no_user": False, "no_user_denied": False}
     )
+
+
+DISPLAY_NAME_LIMIT = 32
+DISPLAYS_SEEN_LIMIT = 32
+
+
+def display_name(value) -> str:
+    """A screen's name as it is compared and kept: trimmed, lower case, at most DISPLAY_NAME_LIMIT characters."""
+    return value.strip().lower()[:DISPLAY_NAME_LIMIT] if isinstance(value, str) else ""
+
+
+def answer_displays_of(options: dict) -> list[str]:
+    value = options.get(CONF_ANSWER_DISPLAYS)
+    names = [display_name(v) for v in value] if isinstance(value, (list, tuple)) else []
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def display_may_answer(options: dict, display) -> bool:
+    """Whether the screen that names itself `display` may answer a question (the option `answer_displays`): every
+    screen while the list is empty, then only the listed ones. A screen that names nobody (a plugin before 0.1.18)
+    is not on any list. The name is the screen's own word, its ESPHome device name: this keeps a screen in a shared
+    room from answering, it is no proof of who called."""
+    listed = answer_displays_of(options)
+    return not listed or display_name(display) in listed
+
+
+def note_display(hass: HomeAssistant, display) -> None:
+    """Remember a screen that named itself, for the options form (gone with a restart)."""
+    name = display_name(display)
+    seen = hass.data.setdefault(f"{DOMAIN}_displays", [])
+    if name and name not in seen and len(seen) < DISPLAYS_SEEN_LIMIT:
+        seen.append(name)
+
+
+def displays_seen(hass: HomeAssistant) -> list[str]:
+    return list(hass.data.get(f"{DOMAIN}_displays", []))
 
 
 def allowed_users_of(options: dict) -> list[str]:

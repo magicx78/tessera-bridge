@@ -13,9 +13,10 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 
-from .access import allowed_users_of
+from .access import allowed_users_of, answer_displays_of, displays_seen
 from .const import (
     CONF_ALLOWED_USERS,
+    CONF_ANSWER_DISPLAYS,
     CONF_CHIME,
     CONF_HINTS,
     CONF_LANGUAGE,
@@ -79,9 +80,13 @@ class TesseraClaudeOptionsFlow(OptionsFlow):
         if user_input is not None:
             # The frontend leaves out a field that was emptied: that means "everyone", not the old list.
             user_input.setdefault(CONF_ALLOWED_USERS, [])
+            user_input[CONF_ANSWER_DISPLAYS] = answer_displays_of(user_input)
             return self.async_create_entry(title="", data=user_input)
         current = dict(self.config_entry.options)
         allowed = allowed_users_of(current)
+        answering = answer_displays_of(current)
+        # The screens that named themselves since the start, and the listed ones (a screen that is off stays listed).
+        screens = list(dict.fromkeys([*answering, *displays_seen(self.hass)]))
         schema = _schema(current).extend(
             {
                 vol.Optional(CONF_ALLOWED_USERS, description={"suggested_value": allowed}): selector.SelectSelector(
@@ -90,7 +95,15 @@ class TesseraClaudeOptionsFlow(OptionsFlow):
                         multiple=True,
                         mode=selector.SelectSelectorMode.DROPDOWN,
                     )
-                )
+                ),
+                vol.Optional(CONF_ANSWER_DISPLAYS, description={"suggested_value": answering}): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[selector.SelectOptionDict(value=s, label=s) for s in screens],
+                        multiple=True,
+                        custom_value=True,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

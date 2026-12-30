@@ -27,7 +27,8 @@
           "language": "Speech language",
           "notify": "Announce a question or hint",
           "hints": "Announce permission prompts",
-          "allowed_users": "Users allowed to call the services and the API (empty: everyone; administrators always pass; calls without a user, such as automations, may then only read, never answer or change the announcement)"
+          "allowed_users": "Users allowed to call the services and the API (empty: everyone; administrators always pass; calls without a user, such as automations, may then only read, never answer or change the announcement)",
+          "answer_displays": "Screens that may answer a question, by their ESPHome device name (empty: every screen; a screen that is not listed shows the question but cannot answer it; needs the plugin 0.1.18 on the screens)"
         }
       }
     }
